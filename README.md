@@ -19,7 +19,7 @@
 ## Requirements
 
 - Minecraft 1.21.1, NeoForge 21.1.x, client and server.
-- No other mods required.
+- Requires [RYSCore](https://www.curseforge.com/minecraft/mc-mods/ryscore), the shared library of the RYS family. No other mods required.
 - Languages: English and Russian.
 
 ## Download and help
@@ -76,7 +76,7 @@ Author: MityaYS, RepkaWorks.
 ### Требования
 
 - Minecraft 1.21.1, NeoForge 21.1.x, клиент и сервер.
-- Других модов не требует.
+- Нужна библиотека семьи [RYSCore](https://www.curseforge.com/minecraft/mc-mods/ryscore), других модов не требует.
 - Языки: русский и английский.
 
 ### Скачать и спросить

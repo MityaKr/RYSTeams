@@ -89,10 +89,6 @@ neoForge.addModdingDependenciesTo(sourceSets.autotest)
 dependencies {
     implementation "works.repka.ryscore:ryscore-neoforge:${ryscore_version}"
     autotestImplementation "works.repka.ryscore:ryscore-neoforge:${ryscore_version}"
-    jarJar("works.repka.ryscore:ryscore-neoforge:[${ryscore_version},2.0.0)") {
-        version { prefer ryscore_version }
-        transitive = false
-    }
 
     testImplementation "org.junit.jupiter:junit-jupiter:${junit_version}"
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
