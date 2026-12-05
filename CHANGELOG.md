@@ -2,6 +2,11 @@
 
 Версия, изменения. Тексты для игроков здесь черновые, пока автор их не одобрит.
 
+## 0.2.19 (05.12.2026)
+
+* Ядро RYSCore 1.23.0 (теперь нужно оно или новее). Для других модов: команда сообщает, кто из участников в сети (`TeamsApi.onlineMembers`, `anyOnline`), и присылает событие создания команды (`onCreated`): когда игрок создаёт команду, сервер заводит общую, команды переносятся из FTB Teams или лидер восстанавливает распущенную. Для игрока: окно «Расположение HUD» в колесе и окне «Клавиши», где карточку команды и виджеты других модов можно поставить в любой угол.
+* EN: RYSCore 1.23.0 (now required). For other mods: a team reports which members are online (`TeamsApi.onlineMembers`, `anyOnline`) and sends a team-created event (`onCreated`) when a player creates a team, the server sets up the shared team, teams are imported from FTB Teams or a leader restores a disbanded team. For players: a "HUD layout" window in the wheel and the Keys window puts the team card and other mods' widgets into any corner.
+
 ## 0.2.18 (02.12.2026)
 
 * Ядро RYSCore больше не вложено в jar мода: теперь это отдельный обязательный мод-библиотека. Положите jar RYSCore (1.18.0 или новее) в `mods` рядом с модом; без него NeoForge при запуске сообщит, что не хватает RYSCore. Больше ничего не менялось.

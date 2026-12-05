@@ -44,6 +44,8 @@ public final class TeamsAutoTest {
     private static final UUID OTHER_TEAM = UUID.nameUUIDFromBytes("Boloto".getBytes());
     private static boolean built;
     private static int index, wait, total, shots = 1, failures;
+    private static final List<String> CREATED = new ArrayList<>();
+    private static final int[] PROBE_DRAWN = new int[1];
 
     private TeamsAutoTest() {}
 
@@ -154,6 +156,28 @@ public final class TeamsAutoTest {
             buildMigrate();
             return;
         }
+        // ядро 1.23: событие создания команды и виджет HUD стороннего мода
+        TeamsApi.listen(new TeamsApi.Listener() {
+            @Override
+            public void onCreated(UUID team, UUID founder) {
+                CREATED.add(team + " " + founder + " " + TeamsApi.get().members(team).contains(founder));
+            }
+        });
+        works.repka.ryscore.ui.Anchors.Widget.builder("rysteams_autotest:probe").label(Component.literal("Autotest probe"))
+            .corner(works.repka.ryscore.ui.Anchors.Corner.BOTTOM_LEFT).body(new works.repka.ryscore.ui.Anchors.Widget.Body() {
+                @Override
+                public int[] size(works.repka.ryscore.theme.Theme t) {
+                    return new int[] {110, 24};
+                }
+
+                @Override
+                public void draw(net.minecraft.client.gui.GuiGraphics g, works.repka.ryscore.theme.Theme t, int x, int y, int w, int h,
+                                 works.repka.ryscore.ui.Anchors.Corner corner, float partialTick) {
+                    PROBE_DRAWN[0]++;
+                    works.repka.ryscore.ui.Draw.roundBox(g, x, y, w, h, 6f, t.c("hud.bg"), t.c("hud.border"));
+                    works.repka.ryscore.ui.Draw.label(g, "Probe " + corner, x + 6, y + h / 2f, 12, works.repka.ryscore.ui.Type.Weight.MEDIUM, t.c("text.primary"));
+                }
+            }).register();
         step("hand", () -> {
             mc().player.connection.sendCommand("give @s minecraft:compass");
             mc().player.connection.sendCommand("give @s minecraft:emerald");
@@ -167,7 +191,11 @@ public final class TeamsAutoTest {
             a.putString("icon", "minecraft:emerald");
             act("create", a);
         }, 10);
-        step("created", () -> check("команда создана, игрок лидер", TeamClient.team != null && TeamClient.team.members.get(mc().player.getUUID()).role == Role.LEADER), 2);
+        step("created", () -> {
+            check("команда создана, игрок лидер", TeamClient.team != null && TeamClient.team.members.get(mc().player.getUUID()).role == Role.LEADER);
+            check("API 1.23: onCreated с основателем, он уже участник " + CREATED,
+                TeamClient.team != null && CREATED.equals(List.of(TeamClient.team.id + " " + mc().player.getUUID() + " true")));
+        }, 2);
         step("seed", () -> server(TeamsAutoTest::seed), 10);
         step("cards", () -> {
             works.repka.ryscore.team.TeamCards.registerDetailed(() -> new works.repka.ryscore.team.TeamCards.Detailed(new works.repka.ryscore.team.TeamCards.Card(net.minecraft.resources.ResourceLocation.parse("rysquests:quests"),
@@ -197,8 +225,30 @@ public final class TeamsAutoTest {
                 check("API: офицер тратит казну", TeamsApi.get().can(LENA, "spend_treasury"));
                 check("API: участник не тратит казну", !TeamsApi.get().can(VASYA, "spend_treasury"));
                 check("API: гость не тратит казну", !TeamsApi.get().can(GOST, "spend_treasury"));
+                check("API 1.23: в сети из четырёх только игрок", TeamsApi.get().onlineMembers(team.id).equals(List.of(player().getUUID())));
+                check("API 1.23: в команде кто-то в сети", TeamsApi.get().anyOnline(team.id));
+                check("API 1.23: у чужой команды никого в сети", !TeamsApi.get().anyOnline(OTHER_TEAM));
             });
         }, 5);
+        step("hud widget", () -> mc().setScreen(null), 10);
+        step("hud widget check", () -> {
+            check("HUD 1.23: виджет мода нарисован ядром", PROBE_DRAWN[0] > 0);
+            check("HUD 1.23: карточка команды попала в окно расстановки",
+                works.repka.ryscore.ui.Anchors.seenElements().contains(works.repka.ryscore.ui.Anchors.Element.TEAM_CARD));
+        }, 2);
+        shot("hud_widget");
+        step("hud layout", () -> works.repka.ryscore.ui.Anchors.openLayout(null), 10);
+        shot("hud_layout");
+        step("hud move", () -> {
+            works.repka.ryscore.ui.Anchors.setCorner("rysteams_autotest:probe", works.repka.ryscore.ui.Anchors.Corner.TOP_LEFT);
+            check("HUD 1.23: игрок переставил виджет", works.repka.ryscore.ui.Anchors.corner("rysteams_autotest:probe") == works.repka.ryscore.ui.Anchors.Corner.TOP_LEFT);
+            mc().setScreen(null);
+        }, 10);
+        shot("hud_moved");
+        step("hud back", () -> {
+            works.repka.ryscore.ui.Anchors.setCorner("rysteams_autotest:probe", works.repka.ryscore.ui.Anchors.Corner.BOTTOM_LEFT);
+            mc().setScreen(new TeamScreen());
+        }, 10);
         step("map layer", () -> {
             // Т2: слой «Команда» и пункты карты стоят в реестре ядра и без RYSMap; метка с экрана есть на слое и в подписях
             var dim = mc().level.dimension();
@@ -315,9 +365,13 @@ public final class TeamsAutoTest {
             TeamClient.inviteShownUntil = System.currentTimeMillis() + TeamClient.INVITE_SHOW_MS;
             works.repka.rysteams.client.ClientEntry.PING.setDown(true);
         }, 24);
-        step("invite in the notices", () -> check("приглашение стоит в общих уведомлениях справа вверху",
-            works.repka.ryscore.ui.Notices.boundsForTest(works.repka.ryscore.ui.Notice.TEAMS, "invite:" + OTHER_TEAM) != null
-                && works.repka.ryscore.ui.Notices.boundsForTest(works.repka.ryscore.ui.Notice.TEAMS, "invite:" + OTHER_TEAM)[1] == 0), 2);
+        // с ядра 1.17 уведомления справа стоят под зоной карты, а не у верхнего края
+        step("invite in the notices", () -> {
+            int[] b = works.repka.ryscore.ui.Notices.boundsForTest(works.repka.ryscore.ui.Notice.TEAMS, "invite:" + OTHER_TEAM);
+            int zone = (int) works.repka.ryscore.ui.UiScale.toGui(works.repka.ryscore.ui.Anchors.topInset(works.repka.ryscore.ui.Anchors.Corner.TOP_RIGHT));
+            check("приглашение стоит в общих уведомлениях справа под зоной карты " + java.util.Arrays.toString(b) + " зона " + zone,
+                b != null && b[0] + b[2] >= mc().getWindow().getGuiScaledWidth() - 2 && b[1] >= zone - 1);
+        }, 2);
         shot("invite_and_ping_bar", true);
         step("invite clear", () -> {
             TeamClient.invites = List.of();

@@ -24,6 +24,7 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import org.jetbrains.annotations.Nullable;
 import net.minecraft.server.level.ServerPlayer;
 import works.repka.ryscore.team.TeamsApi;
 import works.repka.rysteams.RYSTeams;
@@ -135,6 +136,11 @@ public final class TeamService {
 
     public static boolean running() {
         return server != null;
+    }
+
+    /** Запущенный сервер или null. */
+    public static @Nullable MinecraftServer server() {
+        return server;
     }
 
     /** Чинит сохранения прежних версий: коды форматирования в названиях и раздутые списки. */
@@ -1039,6 +1045,7 @@ public final class TeamService {
         s.teams.put(team.id, team);
         INVITES.remove(me);
         addMember(team, me, p.getGameProfile().getName(), Role.LEADER, true);
+        ApiEvents.created(team.id, me);
         feed(team, Component.translatable("rysteams.feed.created", p.getGameProfile().getName()));
         touchLobby();
     }
@@ -1243,7 +1250,8 @@ public final class TeamService {
     }
 
     /** Вернувшимся из архива: слушатели сливают личный прогресс, сделанный после роспуска, обратно в команду. */
-    private static void rejoined(Team team) {
+    /** Команда вернулась из архива: участники вступают заново, затем команда появляется для модов ({@code onCreated}, ядро 1.23). */
+    private static void rejoined(Team team, @Nullable UUID founder) {
         for (UUID id : team.members.keySet()) {
             for (TeamsApi.Listener l : TeamsApi.listeners()) {
                 try {
@@ -1255,6 +1263,7 @@ public final class TeamService {
         }
         int max = TeamsConfig.maxMembers();
         if (max > 0 && team.members.size() > max) RYSTeams.LOG.warn("Team {} came back from the archive over the limit: {} of {}", team.name, team.members.size(), max);
+        ApiEvents.created(team.id, founder);
     }
 
     // --- администратор ---
@@ -1344,7 +1353,7 @@ public final class TeamService {
         team.name = freeName(team.name, team);
         s.teams.put(team.id, team);
         for (UUID id : team.members.keySet()) s.byPlayer.put(id, team.id);
-        rejoined(team);
+        rejoined(team, null);
         touchLobby();
         return team;
     }
@@ -1365,7 +1374,7 @@ public final class TeamService {
             s.teams.put(team.id, team);
             for (UUID id : team.members.keySet()) s.byPlayer.put(id, team.id);
             it.remove();
-            rejoined(team);
+            rejoined(team, me);
             feed(team, Component.translatable("rysteams.feed.restored", p.getGameProfile().getName()));
             touchLobby();
             return;
@@ -1702,7 +1711,7 @@ public final class TeamService {
             // мир с прежней версии: общая команда узнаётся по названию из настроек
             for (Team t : s.teams.values()) if (t.name.equalsIgnoreCase(TeamsConfig.serverTeamName())) team = t;
         }
-        boolean first = team == null || team.members.isEmpty();
+        boolean first = team == null || team.members.isEmpty(), fresh = team == null;
         if (team == null) {
             team = new Team(UUID.randomUUID(), freeName(normName(TeamsConfig.serverTeamName()), null), Team.COLORS[1], "minecraft:beacon", now());
             s.teams.put(team.id, team);
@@ -1712,6 +1721,8 @@ public final class TeamService {
             s.setDirty();
         }
         addMember(team, p.getUUID(), p.getGameProfile().getName(), first ? Role.LEADER : Role.MEMBER, true);
+        // общую команду завёл сервер, а не игрок
+        if (fresh) ApiEvents.created(team.id, null);
     }
 
     // --- гибель участника ---

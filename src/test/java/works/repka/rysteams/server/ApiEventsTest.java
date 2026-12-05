@@ -35,6 +35,11 @@ class ApiEventsTest {
             public void onRenamed(UUID team) {
                 EVENTS.add("name " + team);
             }
+
+            @Override
+            public void onCreated(UUID team, UUID founder) {
+                EVENTS.add("created " + team + " " + founder);
+            }
         });
     }
 
@@ -80,6 +85,17 @@ class ApiEventsTest {
         b.allies.remove(a.id);
         ApiEvents.check(store, Set.of(a.id));
         assertTrue(EVENTS.contains("allies " + b.id), EVENTS.toString());
+    }
+
+    /** Ядро 1.23: создание сообщают места создания, сверка его не выдумывает. */
+    @Test
+    void createdGoesToListeners() {
+        Team c = team("Gamma");
+        ApiEvents.check(store);
+        assertTrue(EVENTS.isEmpty(), "сверка новую команду не сообщает: " + EVENTS);
+        ApiEvents.created(c.id, lena);
+        ApiEvents.created(a.id, null);
+        assertEquals(List.of("created " + c.id + " " + lena, "created " + a.id + " null"), EVENTS);
     }
 
     @Test

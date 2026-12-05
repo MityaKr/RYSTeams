@@ -162,6 +162,8 @@ public final class FtbImport {
         }
         store.ftbImported = true;
         store.setDirty();
+        // команды появились для модов (ядро 1.23): уже со всем составом и союзами
+        for (Team team : created) ApiEvents.created(team.id, null);
         report.count("teams", created.size()).count("players", players).count("existing", existing).count("conflicts", conflicts)
             .count("allies", alliances.size());
         return new Result(created.size(), players, skipped + existing, List.copyOf(offers));

@@ -131,6 +131,16 @@ public final class RYSTeams {
             return m == null ? null : m.id;
         }
 
+        /** Ядро 1.23: участники, которые сейчас на сервере (по списку игроков, как присутствие команды). */
+        @Override
+        public Collection<UUID> onlineMembers(UUID team) {
+            net.minecraft.server.MinecraftServer server = TeamService.server();
+            if (server == null) return List.of();
+            List<UUID> out = new java.util.ArrayList<>();
+            for (UUID id : members(team)) if (server.getPlayerList().getPlayer(id) != null) out.add(id);
+            return out;
+        }
+
         @Override
         public Collection<UUID> teams() {
             return TeamService.running() ? List.copyOf(TeamService.store().teams.keySet()) : List.of();

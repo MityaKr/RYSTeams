@@ -73,6 +73,14 @@ final class ApiEvents {
         }
     }
 
+    /**
+     * Команда появилась (ядро 1.23, {@code Listener.onCreated}): создана игроком, общая команда сервера, перенос из FTB,
+     * возврат из архива. Зовут места создания, а не сверка: восстановленную после отмены слияния сверка от новой не отличит.
+     */
+    static void created(UUID team, @org.jetbrains.annotations.Nullable UUID founder) {
+        fire(l -> l.onCreated(team, founder));
+    }
+
     private static void fire(Consumer<TeamsApi.Listener> call) {
         for (TeamsApi.Listener l : TeamsApi.listeners()) {
             try {
