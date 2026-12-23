@@ -1,6 +1,6 @@
 package works.repka.rysteams.client;
 
-import works.repka.ryscore.ui.ScaledScreen;
+import works.repka.ryscore.ui.KeyedScreen;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -18,7 +18,7 @@ import works.repka.ryscore.ui.Scroller;
 import works.repka.ryscore.ui.Type.Weight;
 
 /** Экран администратора: все команды, архив распущенных, импорт из FTB Teams. Открывается командой {@code /rysteams admin}. */
-public final class AdminScreen extends ScaledScreen {
+public final class AdminScreen extends KeyedScreen {
     private record Row(UUID id, String name, int color, String icon, int count, String leader, long time) {}
 
     private static final int W = 520, H = 340, HEADER = 32, ROW = 26, STEP = 29;
@@ -162,8 +162,8 @@ public final class AdminScreen extends ScaledScreen {
     }
 
     @Override
-    protected boolean onClick(double x, double y, int button) {
-        return hits.click(x, y, button) || super.onClick(x, y, button);
+    protected boolean onPress(double x, double y, int button) {
+        return hits.click(x, y, button) || super.onPress(x, y, button);
     }
 
     @Override

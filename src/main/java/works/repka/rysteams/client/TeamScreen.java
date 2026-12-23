@@ -1,7 +1,7 @@
 package works.repka.rysteams.client;
 
 import works.repka.ryscore.ui.Anchors;
-import works.repka.ryscore.ui.ScaledScreen;
+import works.repka.ryscore.ui.KeyedScreen;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -33,7 +33,7 @@ import works.repka.rysteams.data.Team;
  * Экран команды, размеры из {@code rysteams/design}: панель 1200×728 макета, в единицах GUI 600×364.
  * Рисуется целиком каждый кадр и записывает кнопки, клик ищет запись под курсором.
  */
-public final class TeamScreen extends ScaledScreen {
+public final class TeamScreen extends KeyedScreen {
     private enum Tab { TEAM, BOARD, MARKS, ALLIES, SETTINGS }
 
     private static final int W = 600, H = 364, HEADER = 32, LEFT = 150, RIGHT = 160;
@@ -1395,14 +1395,13 @@ public final class TeamScreen extends ScaledScreen {
     // --- ввод ---
 
     @Override
-    protected boolean onClick(double x, double y, int button) {
+    protected boolean onPress(double x, double y, int button) {
         if (hits.click(x, y, button)) return true;
-        if (invitePopup || menuFor != null) {
-            invitePopup = false;
-            menuFor = null;
+        if (layerOpen()) {
+            closeLayer();
             return true;
         }
-        boolean used = super.onClick(x, y, button);
+        boolean used = super.onPress(x, y, button);
         if (!used) {
             setFocused(null);
             for (Field b : boxes) b.setFocused(false);
@@ -1419,7 +1418,25 @@ public final class TeamScreen extends ScaledScreen {
     }
 
     @Override
-    public boolean keyPressed(int key, int scan, int mods) {
+    protected boolean typing() {
+        for (Field b : boxes) if (b.isFocused() && b.isVisible()) return true;
+        return false;
+    }
+
+    /** Окошко приглашения и меню участника закрываются раньше окна. */
+    @Override
+    protected boolean layerOpen() {
+        return invitePopup || menuFor != null;
+    }
+
+    @Override
+    protected void closeLayer() {
+        invitePopup = false;
+        menuFor = null;
+    }
+
+    @Override
+    protected boolean onKey(int key, int scan, int mods) {
         for (Field b : boxes) {
             if (b.isFocused() && b.isVisible()) {
                 if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
@@ -1431,10 +1448,10 @@ public final class TeamScreen extends ScaledScreen {
                 return true;
             }
         }
-        if (ClientEntry.OPEN.matches(key, scan) || Minecraft.getInstance().options.keyInventory.matches(key, scan)) {
+        if (ClientEntry.OPEN.matches(key, scan)) {
             onClose();
             return true;
         }
-        return super.keyPressed(key, scan, mods);
+        return super.onKey(key, scan, mods);
     }
 }
