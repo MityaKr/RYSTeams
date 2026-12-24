@@ -672,7 +672,7 @@ public final class TeamScreen extends KeyedScreen {
         int n = parts.length;
         String dim = String.join(":", java.util.Arrays.copyOfRange(parts, 1, n - 3));
         int color = TeamClient.team == null ? 0xFFFFFF : TeamClient.team.color;
-        TeamClient.waypoint = new TeamClient.Waypoint(tr("rysteams.feed.waypoint"), color, dim,
+        TeamClient.waypoint = new TeamClient.Waypoint(tr("rysteams.feed.waypoint.label"), color, dim,
             Integer.parseInt(parts[n - 3]), Integer.parseInt(parts[n - 2]), Integer.parseInt(parts[n - 1]), System.currentTimeMillis() + 120_000);
         onClose();
     }
@@ -1040,7 +1040,9 @@ public final class TeamScreen extends KeyedScreen {
             Draw.round(g, cx, cy, colW, 15, 4f, hot ? Draw.mix(t.c("status.bg"), t.c("text.primary"), 0.06f) : t.c("status.bg"));
             String value = row[2] + " ▾";
             float vw = Draw.labelWidth(value, 12, Weight.REGULAR);
-            Draw.label(g, Draw.ellipsize(row[1], colW - 12 - vw, 12, Weight.REGULAR), cx + 5, cy + 7.5f, 12, Weight.REGULAR, t.c("button.fg"));
+            String shownName = Draw.ellipsize(row[1], colW - 12 - vw, 12, Weight.REGULAR);
+            Draw.label(g, shownName, cx + 5, cy + 7.5f, 12, Weight.REGULAR, t.c("button.fg"));
+            if (!shownName.equals(row[1]) && hover(cx, cy, colW, 15)) tooltip = List.of(Component.literal(row[1]));
             Draw.label(g, value, cx + colW - 5 - vw, cy + 7.5f, 12, Weight.REGULAR, t.c("text.primary"));
             if (manage) {
                 hits.add(cx, cy, colW, 15, b -> {

@@ -4,7 +4,6 @@ import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
-import works.repka.ryscore.action.Answers;
 import works.repka.ryscore.ui.Icons;
 import works.repka.ryscore.ui.Notice;
 
@@ -40,8 +39,7 @@ final class TeamNotices {
         UUID team = invite.id();
         Notice card = Notice.buttons(Notice.TEAMS, "invite:" + team)
             .title(invite.by())
-            .lines(tr("rysteams.notice.invite_keys", invite.name(), Answers.acceptKey(), Answers.declineKey()),
-                tr("rysteams.notice.invite", invite.name()))
+            .lines(tr("rysteams.notice.invite", invite.name()), tr("rysteams.notice.invite_short", invite.name()))
             .item(TeamClient.icon(invite.icon()))
             .accept(tr("rysteams.notice.accept"), () -> ClientEntry.answer("accept"))
             .button(tr("rysteams.invite.fresh"), false, () -> ClientEntry.answer("fresh"))
