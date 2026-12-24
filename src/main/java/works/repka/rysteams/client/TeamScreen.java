@@ -49,8 +49,6 @@ public final class TeamScreen extends KeyedScreen {
     /** Переносы строк ленты и заметок: замер ширины дорогой, а текст между кадрами почти не меняется. */
     private final java.util.Map<String, List<String>> wraps = new java.util.HashMap<>();
     private String wrapsFor = "";
-    private Team missedFor;
-    private List<String> missed = List.of();
     private String filter = "";
     private UUID menuFor;
     private boolean invitePopup;
@@ -60,7 +58,7 @@ public final class TeamScreen extends KeyedScreen {
     private String newIcon = "minecraft:white_banner";
     private Field nameBox, noteBox, todoBox, markBox;
     private final List<Field> boxes = new ArrayList<>();
-    private List<Component> tooltip;
+    private List<String> tooltip;
 
     public TeamScreen() {
         super(Component.translatable("rysteams.title"));
@@ -154,7 +152,7 @@ public final class TeamScreen extends KeyedScreen {
             if (invitePopup) invitePopup(g, t);
             if (menuFor != null) memberMenu(g, t, team);
         }
-        if (tooltip != null) g.renderComponentTooltip(Minecraft.getInstance().font, tooltip, mouseX, mouseY);
+        if (tooltip != null) Kit.tooltip(g, t, tooltip, mouseX, mouseY);
     }
 
     private List<String> wrapped(String text, float width, float px_, Weight weight, int lines) {
@@ -188,6 +186,13 @@ public final class TeamScreen extends KeyedScreen {
 
     private boolean hover(int x, int y, int w, int h) {
         return Kit.over(mx, my, x, y, w, h);
+    }
+
+    /** Значок «i» с подсказкой при наведении: вид как в окне карты, цель наведения больше самого значка. */
+    private void info(GuiGraphics g, Theme t, float x, float cy, float size, String... lines) {
+        boolean hot = hover((int) x - 2, (int) cy - 6, (int) size + 5, 12);
+        Draw.info(g, x, cy - size / 2f, size, hot ? t.c("text.primary") : t.c("text.muted"));
+        if (hot) tooltip = List.of(lines);
     }
 
     private void caps(GuiGraphics g, Theme t, String text, float x, float cy) {
@@ -353,9 +358,16 @@ public final class TeamScreen extends KeyedScreen {
         Draw.cross(g, closeX + 5, closeY + 5, hover(closeX, closeY, 17, 17) ? t.c("accent") : t.c("button.fg"));
         hits.add(closeX, closeY, 17, 17, b -> onClose());
         int right = closeX - 7;
-        if (tab != Tab.SETTINGS && TeamClient.can(Permission.INVITE)) {
-            String label = tr("rysteams.invite.button");
-            int w = (int) Math.ceil(Draw.labelWidth(label, 12.5f, Weight.SEMIBOLD)) + 12, bx = right - w;
+        boolean invite = tab != Tab.SETTINGS && TeamClient.can(Permission.INVITE);
+        String label = tr("rysteams.invite.button");
+        int w = invite ? (int) Math.ceil(Draw.labelWidth(label, 12.5f, Weight.SEMIBOLD)) + 12 : 0;
+        // чем открыть окно и пинговать; в узком окне место уходит кнопке «Пригласить»
+        if (right - 15 - w > x) {
+            info(g, t, right - 8, closeY + 8.5f, 8, help());
+            right -= 15;
+        }
+        if (invite) {
+            int bx = right - w;
             if (bx > x) {
                 boolean hot = hover(bx, closeY, w, 17);
                 Draw.round(g, bx, closeY, w, 17, 4.5f, hot ? Draw.mix(t.c("accent"), 0xFFFFFFFF, 0.15f) : t.c("accent"));
@@ -364,14 +376,21 @@ public final class TeamScreen extends KeyedScreen {
                     invitePopup = !invitePopup;
                     menuFor = null;
                 });
-                right = bx - 7;
             }
         }
         if (tab == Tab.SETTINGS) {
             String note = tr("rysteams.settings.note");
             float nw = Draw.labelWidth(note, 11.5f, Weight.REGULAR);
-            if (px + pw - 9 - 17 - 7 - nw > x) Draw.label(g, note, px + pw - 9 - 17 - 7 - nw, py + 16, 11.5f, Weight.REGULAR, t.c("text.muted"));
+            if (right - nw > x) Draw.label(g, note, right - nw, py + 16, 11.5f, Weight.REGULAR, t.c("text.muted"));
         }
+    }
+
+    private static String[] help() {
+        String open = ClientEntry.keyName(ClientEntry.OPEN), ping = ClientEntry.keyName(ClientEntry.PING);
+        return new String[] {
+            open == null ? tr("rysteams.help.window") : tr("rysteams.help.window.key", open),
+            ping == null ? tr("rysteams.help.ping") : tr("rysteams.help.ping.key", ping)
+        };
     }
 
     private void invitePopup(GuiGraphics g, Theme t) {
@@ -580,51 +599,41 @@ public final class TeamScreen extends KeyedScreen {
             });
             cx -= 2;
         }
-        if (team != missedFor) {
-            // новое состояние приходит новым экземпляром команды
-            missedFor = team;
-            Team.Member self = team.members.get(me());
-            long since = self == null ? 0 : self.lastSeen;
-            List<String> list = new ArrayList<>();
-            if (since > 0) {
-                for (Team.Feed f : team.feed) {
-                    if (f.time() <= since) break;
-                    list.add(TeamClient.text(f.text()).getString());
-                }
-            }
-            missed = list;
-        }
-        int summaryH = missed.isEmpty() ? 0 : 26;
-        int top = y + 15, listH = h - 15 - (summaryH > 0 ? summaryH + 5 : 0);
+        Team.Member self = team.members.get(me());
+        long since = self == null ? 0 : self.lastSeen;
+        int missed = 0;
+        for (Team.Feed f : team.feed) if (shown(f) && missed(f, since)) missed++;
+        int top = y + 15, listH = h - 15;
         feedScroll = Math.round(feedScroller.update(Math.max(0, feedContent - listH)));
         hits.clip(top, top + listH);
         Draw.scissor(g, x, top, x + w, top + listH);
         int ry = top - feedScroll;
+        boolean marked = false;
         for (Team.Feed f : team.feed) {
-            if (!filter.isEmpty() && !filter.equals(known(f.source()))) continue;
+            if (!shown(f)) continue;
+            if (!marked && missed(f, since)) {
+                marked = true;
+                String label = tr("rysteams.feed.missed", missed);
+                float lw = Draw.labelWidth(label, 11, Weight.MEDIUM);
+                Draw.label(g, label, x, ry + 4, 11, Weight.MEDIUM, t.c("accent"));
+                Draw.round(g, x + lw + 5, ry + 4, w - lw - 5, 0.5f, 0.02f, Draw.alpha(t.c("accent"), 0.6f));
+                ry += 11;
+            }
             ry += feedRow(g, t, f, x, ry, w, top, top + listH) + 3;
         }
         if (team.feed.isEmpty()) Draw.label(g, tr("rysteams.feed.empty"), x, top + 6, 12.5f, Weight.REGULAR, t.c("text.dim"));
         feedContent = ry + feedScroll - top;
         g.disableScissor();
         hits.unclip();
-        if (summaryH > 0) {
-            int sy = y + h - summaryH;
-            Draw.roundBox(g, x, sy, w, summaryH, 5f, t.c("status.bg"), t.c("status.border"));
-            int headW = 62;
-            List<String> head = Draw.wrapLabel(tr("rysteams.feed.missed", missed.size()), headW, 12, Weight.REGULAR, 2);
-            List<String> tail = Draw.wrapLabel(String.join(", ", missed.subList(0, Math.min(3, missed.size()))), w - 12 - headW - 6, 12, Weight.REGULAR, 2);
-            float ly = sy + 13 - (head.size() - 1) * 4f;
-            for (String line : head) {
-                Draw.label(g, line, x + 6, ly, 12, Weight.REGULAR, t.c("button.fg"));
-                ly += 8;
-            }
-            ly = sy + 13 - (tail.size() - 1) * 4f;
-            for (String line : tail) {
-                Draw.label(g, line, x + 6 + headW + 6, ly, 12, Weight.REGULAR, t.c("text.muted"));
-                ly += 8;
-            }
-        }
+    }
+
+    private boolean shown(Team.Feed f) {
+        return filter.isEmpty() || filter.equals(known(f.source()));
+    }
+
+    /** Строка пришла между прошлым выходом игрока ({@code since}) и этим входом. */
+    private static boolean missed(Team.Feed f, long since) {
+        return since > 0 && f.time() > since && f.time() <= TeamClient.feedAtJoin;
     }
 
     private int feedRow(GuiGraphics g, Theme t, Team.Feed f, int x, int y, int w, int top, int bottom) {
@@ -632,8 +641,10 @@ public final class TeamScreen extends KeyedScreen {
         String actionLabel = tr("rysteams.feed.waypoint");
         int actionW = action ? (int) Math.ceil(Draw.labelWidth(actionLabel, 11, Weight.REGULAR)) + 10 + 5 : 0;
         String src = known(f.source());
-        int chipW = (int) Math.ceil(Draw.labelWidth(tr("rysteams.source." + src), 10.5f, Weight.SEMIBOLD) + 7);
-        int textX = x + 6 + 19 + 5 + chipW + 5 + 10 + 5;
+        // источник подписан, только когда он не ясен сам: лента показывает все, и это не сама команда
+        boolean chip = filter.isEmpty() && !src.equals("teams");
+        int chipW = chip ? (int) Math.ceil(Draw.labelWidth(tr("rysteams.source." + src), 10.5f, Weight.SEMIBOLD) + 7) + 5 : 0;
+        int textX = x + 6 + 19 + 5 + chipW + 10 + 5;
         int textW = x + w - 6 - actionW - textX;
         List<String> lines = wrapped(TeamClient.text(f.text()).getString(), textW, 12.5f, Weight.REGULAR, 2);
         int h = lines.size() > 1 ? 25 : 23;
@@ -645,8 +656,8 @@ public final class TeamScreen extends KeyedScreen {
         String stamp = date.equals(LocalDate.now()) ? TIME.withZone(ZoneId.systemDefault()).format(at)
             : date.equals(LocalDate.now().minusDays(1)) ? tr("rysteams.time.yesterday") : date.getDayOfMonth() + "." + date.getMonthValue();
         Draw.label(g, stamp, x + 6, cy, 11, Weight.REGULAR, t.c("text.dim"));
-        sourceChip(g, t, src, x + 6 + 19 + 5, cy);
-        int iconX = x + 6 + 19 + 5 + chipW + 5;
+        if (chip) sourceChip(g, t, src, x + 6 + 19 + 5, cy);
+        int iconX = x + 6 + 19 + 5 + chipW;
         ItemStack icon = f.icon().isEmpty() ? ItemStack.EMPTY : TeamClient.icon(f.icon());
         Draw.round(g, iconX, cy - 5, 10, 10, 2f, Draw.alpha(t.c("slot.bg"), 0.8f));
         if (!icon.isEmpty()) {
@@ -727,15 +738,6 @@ public final class TeamScreen extends KeyedScreen {
                 hits.add(x + 6, by, bw, 14, b -> card.action().run());
             }
             ry += cardH + 5;
-        }
-        String pingKey = ClientEntry.keyName(ClientEntry.PING);
-        String openKey = ClientEntry.keyName(ClientEntry.OPEN);
-        String keys = (openKey == null ? tr("rysteams.help.keys.unbound") : tr("rysteams.help.keys", openKey)) + (pingKey == null ? "" : " · " + tr("rysteams.hud.ping", pingKey));
-        List<String> hint = Draw.wrapLabel(keys, w, 11, Weight.REGULAR, 3);
-        float hy = y + h - (hint.size() - 1) * 8.25f - 4;
-        for (String line : hint) {
-            Draw.label(g, line, x, hy, 11, Weight.REGULAR, t.c("text.dim"));
-            hy += 8.25f;
         }
     }
 
@@ -1042,7 +1044,7 @@ public final class TeamScreen extends KeyedScreen {
             float vw = Draw.labelWidth(value, 12, Weight.REGULAR);
             String shownName = Draw.ellipsize(row[1], colW - 12 - vw, 12, Weight.REGULAR);
             Draw.label(g, shownName, cx + 5, cy + 7.5f, 12, Weight.REGULAR, t.c("button.fg"));
-            if (!shownName.equals(row[1]) && hover(cx, cy, colW, 15)) tooltip = List.of(Component.literal(row[1]));
+            if (!shownName.equals(row[1]) && hover(cx, cy, colW, 15)) tooltip = List.of(row[1]);
             Draw.label(g, value, cx + colW - 5 - vw, cy + 7.5f, 12, Weight.REGULAR, t.c("text.primary"));
             if (manage) {
                 hits.add(cx, cy, colW, 15, b -> {
@@ -1264,7 +1266,7 @@ public final class TeamScreen extends KeyedScreen {
 
     private void lobby(GuiGraphics g, Theme t) {
         pw = Math.min(width - 8, 250);
-        ph = Math.min(height - 8, 259);
+        ph = Math.min(height - 8, 237);
         px = width >= 640 ? 20 : (width - pw) / 2;
         py = Math.max(4, Math.min(height * 60 / 400, height - ph - 4));
         panel(g, t, px, py, pw, ph, 8f);
@@ -1278,20 +1280,12 @@ public final class TeamScreen extends KeyedScreen {
         String sub = tr("rysteams.lobby.sub");
         Draw.label(g, sub, px + pw - 9 - Draw.labelWidth(sub, 11, Weight.REGULAR), py + 13, 11, Weight.REGULAR, t.c("text.muted"));
         // две колонки
-        int body = py + 26 + 8, colW = (pw - 18 - 6) / 2, colH = ph - 26 - 16 - 22;
+        int body = py + 26 + 8, colW = (pw - 18 - 6) / 2, colH = ph - 26 - 16;
         int left = px + 9, right = left + colW + 6;
         Draw.roundBox(g, left, body, colW, colH, 6f, t.c("card.bg"), t.c("cell.mark.border"));
         Draw.roundBox(g, right, body, colW, colH, 6f, t.c("card.bg"), t.c("panel.border"));
         createForm(g, t, left + 7, body + 7, colW - 14, body + colH);
         joinList(g, t, right + 7, body + 7, colW - 14, body + colH);
-        // подвал
-        int fy = py + ph - 21;
-        Draw.round(g, px + 0.5f, fy, pw - 1, 0.5f, 0.02f, t.c("panel.border"));
-        String link = tr("rysteams.lobby.link");
-        float lw = Draw.labelWidth(link, 11.5f, Weight.REGULAR);
-        Draw.label(g, link, px + 9, fy + 10.5f, 11.5f, Weight.REGULAR, t.c("text.muted"));
-        String sample = tr("rysteams.lobby.link_sample");
-        chip(g, sample, 11.5f, (int) (px + 9 + lw + 4), fy + 10.5f, 10f, t.c("chip.mod.bg"), t.c("chip.mod.fg"), Weight.REGULAR, 4f, 3f);
     }
 
     private void createForm(GuiGraphics g, Theme t, int x, int y, int w, int bottom) {
@@ -1334,7 +1328,9 @@ public final class TeamScreen extends KeyedScreen {
     }
 
     private void joinList(GuiGraphics g, Theme t, int x, int y, int w, int bottom) {
-        Draw.label(g, tr("rysteams.lobby.join"), x, y + 4, 13.5f, Weight.SEMIBOLD, t.c("text.primary"));
+        String title = tr("rysteams.lobby.join");
+        Draw.label(g, title, x, y + 4, 13.5f, Weight.SEMIBOLD, t.c("text.primary"));
+        info(g, t, x + Draw.labelWidth(title, 13.5f, Weight.SEMIBOLD) + 4, y + 4, 7, tr("rysteams.lobby.join.info"));
         List<String> note = Draw.wrapLabel(tr("rysteams.lobby.closed"), w, 11, Weight.REGULAR, 2);
         int top = y + 13, listBottom = (int) (bottom - 7 - note.size() * 7.5f - 3);
         int scroll = Math.round(lobbyScroller.update(Math.max(0, lobbyContent - (listBottom - top))));
@@ -1352,6 +1348,7 @@ public final class TeamScreen extends KeyedScreen {
             int bw = (w - 12) / 3, by = ry + 19;
             answerButton(g, t, x + 4, by, bw, tr("rysteams.lobby.accept"), true, invite.id(), "accept");
             answerButton(g, t, x + 6 + bw, by, bw, tr("rysteams.invite.fresh"), false, invite.id(), "fresh");
+            if (hover(x + 6 + bw, by, bw, 14)) tooltip = List.of(tr("rysteams.invite.fresh.tip"));
             answerButton(g, t, x + 8 + bw * 2, by, bw, tr("rysteams.lobby.no"), false, invite.id(), "no");
             ry += 39;
         }

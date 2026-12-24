@@ -45,6 +45,8 @@ public final class TeamClient {
 
 
     @Nullable public static Team team;
+    /** Время самой новой строки ленты при входе на сервер: всё новее игрок застал сам. -1, пока состояние не пришло. */
+    public static long feedAtJoin = -1;
     public static List<Info> teams = List.of();
     public static List<Info> invites = List.of();
     public static List<Info> allies = List.of();
@@ -77,6 +79,7 @@ public final class TeamClient {
 
     public static void reset() {
         team = null;
+        feedAtJoin = -1;
         teams = invites = allies = allyOffers = lobbyTeams = List.of();
         pending = java.util.Set.of();
         allyMarks = List.of();
@@ -134,6 +137,7 @@ public final class TeamClient {
 
     private static void state(CompoundTag t) {
         team = t.contains("team") ? Team.load(t.getCompound("team")) : null;
+        if (feedAtJoin < 0) feedAtJoin = team == null || team.feed.isEmpty() ? 0 : team.feed.peekFirst().time();
         java.util.Set<String> mine = new java.util.HashSet<>();
         for (Tag x : t.getList("pending", Tag.TAG_STRING)) mine.add(x.getAsString());
         pending = mine;

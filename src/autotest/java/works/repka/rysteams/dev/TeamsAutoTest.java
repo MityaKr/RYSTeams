@@ -116,6 +116,9 @@ public final class TeamsAutoTest {
         var s = TeamService.store();
         Team team = s.teamOf(player().getUUID());
         long now = System.currentTimeMillis();
+        // первые две записи ниже игрок «пропустил»: они после прошлого выхода и до входа (feedAtJoin ставит шаг missed)
+        Team.Member self = team.members.get(player().getUUID());
+        self.lastSeen = now - 1;
         team.members.put(LENA, new Team.Member(LENA, "Lena", Role.OFFICER, now, now));
         team.members.put(VASYA, new Team.Member(VASYA, "Vasya", Role.MEMBER, now, now));
         team.members.put(GOST, new Team.Member(GOST, "Gost", Role.GUEST, now, now - 2 * 3600_000L));
@@ -184,6 +187,18 @@ public final class TeamsAutoTest {
         }, 10);
         step("lobby", () -> mc().setScreen(new TeamScreen()), 10);
         shot("lobby");
+        step("lobby info", () -> hover(155 + labelWidth("rysteams.lobby.join", 13.5f, works.repka.ryscore.ui.Type.Weight.SEMIBOLD) + 7.5, 60 + 34 + 7 + 4), 6);
+        shot("lobby_info");
+        step("lobby invite", () -> {
+            TeamClient.invites = List.of(new TeamClient.Info(OTHER_TEAM, "Болотники", Team.COLORS[2], "minecraft:lily_pad", 3, "INVITE", "Vasya",
+                System.currentTimeMillis() + 240_000));
+            hover(204, 60 + 34 + 7 + 13 + 19 + 7);
+        }, 6);
+        shot("lobby_invite");
+        step("lobby invite clear", () -> {
+            TeamClient.invites = List.of();
+            hover(-1000, -1000);
+        }, 2);
         step("create", () -> {
             CompoundTag a = new CompoundTag();
             a.putString("name", "Repka");
@@ -202,6 +217,10 @@ public final class TeamsAutoTest {
                 Component.literal("RYSQuests"), List.of(Component.literal("41 / 68 · 2 награды к получению · Lena на «Пламя», Vasya закрыл «Динамо»")), Component.literal("Открыть книгу · K"), () -> {}, false), Component.literal("глава II"), 0.6f));
             works.repka.ryscore.team.TeamCards.registerDetailed(() -> new works.repka.ryscore.team.TeamCards.Detailed(new works.repka.ryscore.team.TeamCards.Card(net.minecraft.resources.ResourceLocation.parse("ryspulse:pulse"),
                 Component.literal("RYSPulse"), List.of(Component.literal("База «Дом» · энергия 68 %, хватит на 12 мин · плавильня ×2 встала · ближе всех Vasya (14 м)")), Component.literal("Открыть базу · P"), () -> {}, true), Component.literal("2 тревоги"), -1f));
+        }, 2);
+        step("missed", () -> {
+            check("лента: при входе без команды пропущенного нет", TeamClient.feedAtJoin == 0);
+            TeamClient.feedAtJoin = TeamClient.team.feed.peekFirst().time();
         }, 2);
         step("note", () -> {
             CompoundTag a = new CompoundTag();
@@ -279,7 +298,14 @@ public final class TeamsAutoTest {
             check("карта: метку открыли союзу", TeamClient.team.marks.stream().anyMatch(m -> m.name().equals("Портал") && m.allies()));
         }, 2);
         shot("team");
-        step("team hold", () -> {}, 2);
+        step("header info", () -> hover(583, 33.5), 6);
+        shot("team_info");
+        step("feed filter", () -> {
+            hover(-1000, -1000);
+            set("filter", "quests");
+        }, 6);
+        shot("team_filter");
+        step("feed filter off", () -> set("filter", ""), 2);
         step("board", () -> openTab(1), 8);
         shot("board");
         step("marks", () -> openTab(2), 8);
@@ -609,6 +635,34 @@ public final class TeamsAutoTest {
             h.putBoolean("on", false);
             act("hide", h);
         }, 8);
+    }
+
+    /** Курсор в точку экрана в единицах окон семьи; дальше его читает само окно. */
+    private static void hover(double x, double y) {
+        double k = works.repka.ryscore.ui.UiScale.pixels();
+        try {
+            for (Object[] f : new Object[][] {{"xpos", x * k}, {"ypos", y * k}}) {
+                var field = net.minecraft.client.MouseHandler.class.getDeclaredField((String) f[0]);
+                field.setAccessible(true);
+                field.setDouble(mc().mouseHandler, (Double) f[1]);
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static double labelWidth(String key, float px, works.repka.ryscore.ui.Type.Weight weight) {
+        return works.repka.ryscore.ui.Draw.labelWidth(Component.translatable(key).getString(), px, weight);
+    }
+
+    private static void set(String name, Object value) {
+        try {
+            var field = TeamScreen.class.getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(mc().screen, value);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private static void openTab(int index) {
