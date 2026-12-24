@@ -195,6 +195,8 @@
   "rysteams.lobby.none": "No open teams yet",
   "rysteams.lobby.closed": "Closed teams are not listed: invite only",
   "rysteams.lobby.restore": "Restore %s",
+  "rysteams.lobby.restore.left": "You can restore it for another %s",
+  "rysteams.lobby.disbanded": "disbanded",
   "rysteams.admin.count": "Teams: %s",
   "rysteams.admin.imported": "Imported from FTB Teams: %s teams, %s players, %s skipped",
   "rysteams.error.limit": "Team limit reached",

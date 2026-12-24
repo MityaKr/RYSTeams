@@ -2,6 +2,13 @@
 
 Версия, изменения. Тексты для игроков здесь черновые, пока автор их не одобрит.
 
+## 0.2.24 (25.12.2026)
+
+* Вернуть можно любую свою распущенную команду, а не только последнюю: в окне без команды у каждой своя карточка с числом участников и кнопкой «Вернуть», в подсказке срок. Раньше новая команда на одного после выхода из неё закрывала дорогу к прежней.
+* После отмены слияния у принявшей команды не остаётся дом той, что вливалась.
+* Односторонние союзы, оставшиеся от возврата команды из архива, снимаются при запуске мира: бывший союзник больше не ходит по чужим правам, а союз можно предложить заново.
+* EN: You can restore any team you disbanded, not just the last one: without a team, the window shows a card for each with its member count and a "Restore" button, and the tooltip says how long it stays available. Before, a new solo team you had left blocked the way back to the old one. After a merge is undone, the team that took the other in no longer keeps its home. One-sided alliances left by restoring a team are removed when the world starts, so the alliance can be offered again.
+
 ## 0.2.23 (24.12.2026)
 
 * Вступаешь по заявке, и твой прогресс квестов переходит с тобой, как и по приглашению. Раньше заявка молча работала как «С нуля».

@@ -321,7 +321,8 @@ public final class Team {
         ListTag todoList = new ListTag();
         for (Todo x : todos) todoList.add(x.save());
         t.put("todos", todoList);
-        if (!forClient) t.put("mods", modData);
+        // копия: снимок для отката слияния и архива не должен меняться вместе с живой командой
+        if (!forClient) t.put("mods", modData.copy());
         return t;
     }
 

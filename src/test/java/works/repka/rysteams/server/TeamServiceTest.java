@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.SharedConstants;
 import net.minecraft.nbt.CompoundTag;
@@ -141,13 +142,78 @@ class TeamServiceTest {
         b.allies.add(real.id);
         act(lena, "disband");
         assertEquals(2, store.archive.size());
-        assertEquals("Real", store.archive.get(TeamService.lastArchived(store, lena)).team().getString("name"));
+        assertEquals(List.of("Real", "Alpha"), restorable(lena));
         act(lena, "restore");
         assertEquals(real.id, store.byPlayer.get(lena));
         assertTrue(store.teams.get(real.id).allies.isEmpty(), "союз заключают заново: Beta нас союзником уже не считает");
         assertTrue(b.allies.isEmpty());
         assertEquals(1, store.archive.size());
-        assertEquals(-1, TeamService.lastArchived(store, oleg));
+        assertEquals(List.of(), restorable(oleg));
+    }
+
+    /** Новая команда на одного после выхода из неё не заслоняет прежнюю: её возвращают по id. */
+    @Test
+    void anyDisbandedTeamComesBackById() throws ReflectiveOperationException {
+        member(a, ivan, Role.MEMBER, 1);
+        a.modData.putInt("bank", 7);
+        act(lena, "disband");
+        Team solo = team("Solo", lena);
+        act(lena, "leave");
+        assertEquals(List.of("Solo", "Alpha"), restorable(lena));
+        act(oleg, "leave");
+        act(oleg, "restore", "team", a.id);
+        assertNull(store.byPlayer.get(oleg), "чужую команду не вернуть");
+        assertFalse(store.teams.containsKey(a.id));
+        EVENTS.clear();
+        act(lena, "restore", "team", a.id);
+        assertEquals(a.id, store.byPlayer.get(lena));
+        assertEquals(a.id, store.byPlayer.get(ivan));
+        assertEquals(Role.LEADER, store.teams.get(a.id).members.get(lena).role);
+        assertEquals(7, store.teams.get(a.id).modData.getInt("bank"));
+        // по этим событиям RYSClaims снимает отсчёт с земли, а RYSQuests сливает прогресс
+        assertEquals(List.of("joined " + lena + " true", "joined " + ivan + " true"), EVENTS);
+        assertEquals(List.of("Solo"), restorable(lena));
+        assertFalse(store.teams.containsKey(solo.id));
+    }
+
+    @Test
+    void adminDisbandedAndLivingTeamsAreNotOffered() {
+        long now = System.currentTimeMillis();
+        store.archive.add(new TeamStore.Archived(a.save(false), lena, now, false));
+        assertEquals(List.of(), restorable(lena), "команда с этим id жива");
+        store.teams.remove(a.id);
+        assertEquals(List.of("Alpha"), restorable(lena));
+        store.archive.set(0, new TeamStore.Archived(a.save(false), lena, now, true));
+        assertEquals(List.of(), restorable(lena), "распустил администратор");
+    }
+
+    private List<String> restorable(UUID leader) {
+        return TeamService.restorable(store, leader).stream().map(e -> e.team().getString("name")).toList();
+    }
+
+    @Test
+    void oneSidedAlliancesAreRepaired() {
+        Team c = team("Gamma", ivan);
+        a.allies.add(b.id);
+        b.allies.add(a.id);
+        c.allies.add(a.id);
+        a.allies.add(UUID.randomUUID());
+        assertTrue(TeamService.repairAllies(store));
+        assertEquals(Set.of(b.id), a.allies);
+        assertEquals(Set.of(a.id), b.allies);
+        assertTrue(c.allies.isEmpty(), "Alpha союзником Gamma не считает");
+        assertFalse(TeamService.repairAllies(store));
+    }
+
+    /** Дом влитой команды (данные RYSMap) после отмены не остаётся у принявшей. */
+    @Test
+    void mergeUndoGivesModDataBack() throws ReflectiveOperationException {
+        b.modData.putString("home", "beta");
+        merge();
+        assertEquals("beta", store.teams.get(a.id).modData.getString("home"));
+        act(lena, "merge_undo");
+        assertFalse(store.teams.get(a.id).modData.contains("home"));
+        assertEquals("beta", store.teams.get(b.id).modData.getString("home"));
     }
 
     /** RYSClaims узнаёт роспуск по команде без лидера: он уходит первым, даже если вступил последним. */

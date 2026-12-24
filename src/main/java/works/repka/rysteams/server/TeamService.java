@@ -156,7 +156,23 @@ public final class TeamService {
             changed |= trim(team);
         }
         changed |= s.byPlayer.entrySet().removeIf(e -> !s.teams.containsKey(e.getValue()));
+        changed |= repairAllies(s);
         if (changed) s.setDirty();
+    }
+
+    /**
+     * Союз взаимный: запись без ответной и запись о команде, которой нет, снимаются. Такие остались в мирах, где команду
+     * вернули из архива до 0.2.23 или отменили слияние, пока союзник расторгал союз.
+     */
+    static boolean repairAllies(TeamStore s) {
+        boolean changed = false;
+        for (Team team : s.teams.values()) {
+            changed |= team.allies.removeIf(id -> {
+                Team other = s.teams.get(id);
+                return other == null || other == team || !other.allies.contains(team.id);
+            });
+        }
+        return changed;
     }
 
     private static boolean trim(Team team) {
@@ -507,8 +523,14 @@ public final class TeamService {
         out.putBoolean("deathNotice", !s.quietDeath.contains(me));
         out.putBoolean("serverMode", TeamsConfig.isServerMode());
         if (team == null) {
-            int last = lastArchived(s, me);
-            if (last >= 0) out.putString("restore", s.archive.get(last).team().getString("name"));
+            List<TeamStore.Archived> mine = restorable(s, me);
+            if (!mine.isEmpty()) {
+                // "restore": имя последней для клиента до 0.2.24, он знает только её
+                out.putString("restore", mine.get(0).team().getString("name"));
+                ListTag restores = new ListTag();
+                for (TeamStore.Archived entry : mine) restores.add(restoreTag(entry, t0));
+                out.put("restores", restores);
+            }
         }
         Merge merge = team == null ? null : mergeOf(team.id);
         if (merge != null) {
@@ -659,7 +681,7 @@ public final class TeamService {
             case "request" -> request(p, s.teams.get(a.getUUID("team")));
             case "cancel_request" -> cancelRequest(p, s.teams.get(a.getUUID("team")));
             case "invite_reply" -> inviteReply(p, a.getUUID("team"), a.getString("answer"));
-            case "restore" -> restore(p);
+            case "restore" -> restore(p, a.hasUUID("team") ? a.getUUID("team") : null);
             case "hide" -> {
                 if (a.getBoolean("on")) s.hideCoords.add(me);
                 else s.hideCoords.remove(me);
@@ -1349,13 +1371,29 @@ public final class TeamService {
         sendAdmin(p);
     }
 
-    /** Запись архива, которую лидер может вернуть: распущенная последней. Роспуск администратором он отменить не может. -1: такой нет. */
-    static int lastArchived(TeamStore s, UUID leader) {
+    /**
+     * Команды, которые лидер может вернуть, распущенная последней первой. Все, а не только последняя: уход из команды на
+     * одного это тоже роспуск, и она заслонила бы прежнюю с землёй и казной. Роспуск администратором лидер отменить не может.
+     */
+    static List<TeamStore.Archived> restorable(TeamStore s, UUID leader) {
+        List<TeamStore.Archived> out = new ArrayList<>();
         for (int i = s.archive.size() - 1; i >= 0; i--) {
             TeamStore.Archived a = s.archive.get(i);
-            if (a.leader().equals(leader) && !a.byAdmin()) return i;
+            if (a.leader().equals(leader) && !a.byAdmin() && !s.teams.containsKey(a.team().getUUID("id"))) out.add(a);
         }
-        return -1;
+        return out;
+    }
+
+    /** Строка списка «вернуть»: те же поля, что у сводки команды, и сколько ещё её можно вернуть. */
+    private static CompoundTag restoreTag(TeamStore.Archived entry, long now) {
+        CompoundTag team = entry.team(), x = new CompoundTag();
+        x.putUUID("id", team.getUUID("id"));
+        x.putString("name", team.getString("name"));
+        x.putInt("color", team.getInt("color"));
+        x.putString("icon", team.getString("icon"));
+        x.putInt("count", team.getList("members", Tag.TAG_COMPOUND).size());
+        x.putLong("left", Math.max(1, entry.time() + ARCHIVE_MS - now));
+        return x;
     }
 
     /** Возвращает команду из архива. Кто успел вступить в другую команду, остаётся там. Некого вернуть: null, запись остаётся в архиве. */
@@ -1380,21 +1418,30 @@ public final class TeamService {
         return team;
     }
 
-    private static void restore(ServerPlayer p) {
+    /** @param wanted какую из распущенных вернуть; null (клиент до 0.2.24): последнюю */
+    private static void restore(ServerPlayer p, @Nullable UUID wanted) {
         TeamStore s = store();
         UUID me = p.getUUID();
         if (s.teamOf(me) != null) return;
-        int last = lastArchived(s, me);
-        if (last < 0) return;
-        Team team = Team.load(s.archive.get(last).team());
-        if (s.teams.containsKey(team.id)) return;
+        TeamStore.Archived entry = null;
+        for (TeamStore.Archived a : restorable(s, me)) {
+            if (wanted != null && !a.team().getUUID("id").equals(wanted)) continue;
+            entry = a;
+            break;
+        }
+        if (entry == null) {
+            // неделя прошла, пока окно было открыто: список придёт заново
+            DIRTY_PLAYERS.add(me);
+            return;
+        }
+        Team team = Team.load(entry.team());
         team.members.keySet().removeIf(id -> s.byPlayer.containsKey(id));
         if (!team.members.containsKey(me)) team.members.put(me, new Team.Member(me, p.getGameProfile().getName(), Role.LEADER, now(), now()));
         team.name = freeName(team.name, team);
         team.allies.clear();
         s.teams.put(team.id, team);
         for (UUID id : team.members.keySet()) s.byPlayer.put(id, team.id);
-        s.archive.remove(last);
+        s.archive.remove(entry);
         rejoined(team, me);
         feed(team, Component.translatable("rysteams.feed.restored", p.getGameProfile().getName()));
         touchLobby();

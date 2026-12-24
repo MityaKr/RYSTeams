@@ -414,9 +414,13 @@ public final class TeamsAutoTest {
         step("leave", () -> act("disband", new CompoundTag()), 12);
         step("left", () -> {
             check("команда распущена, игрок соло", TeamClient.team == null);
-            check("архив предлагает вернуть", !TeamClient.restore.isEmpty());
+            check("архив предлагает вернуть", !TeamClient.restore.isEmpty() && TeamClient.restores.size() == 1);
         }, 2);
-        step("restore", () -> act("restore", new CompoundTag()), 10);
+        step("restore", () -> {
+            CompoundTag a = new CompoundTag();
+            if (!TeamClient.restores.isEmpty()) a.putUUID("team", TeamClient.restores.get(0).id());
+            act("restore", a);
+        }, 10);
         step("restored", () -> check("команда возвращена из архива", TeamClient.team != null), 2);
         step("admin open", () -> mc().player.connection.sendCommand("rysteams admin"), 10);
         step("admin check", () -> check("команда /rysteams admin открыла экран", mc().screen instanceof works.repka.rysteams.client.AdminScreen), 2);

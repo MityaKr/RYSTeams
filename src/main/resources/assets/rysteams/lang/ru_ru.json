@@ -195,6 +195,8 @@
   "rysteams.lobby.none": "Открытых команд пока нет",
   "rysteams.lobby.closed": "Закрытые команды не показаны; туда только по приглашению",
   "rysteams.lobby.restore": "Вернуть команду %s",
+  "rysteams.lobby.restore.left": "Вернуть можно ещё %s",
+  "rysteams.lobby.disbanded": "распущена",
   "rysteams.admin.count": "Команд: %s",
   "rysteams.admin.imported": "Из FTB Teams перенесено команд: %s, игроков: %s, пропущено: %s",
   "rysteams.error.limit": "Достигнут предел для команды",

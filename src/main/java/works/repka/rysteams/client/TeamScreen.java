@@ -1344,7 +1344,12 @@ public final class TeamScreen extends KeyedScreen {
         hits.clip(top, listBottom);
         Draw.scissor(g, x - 1, top, x + w + 1, listBottom);
         int ry = top - scroll;
-        if (!TeamClient.restore.isEmpty()) {
+        for (TeamClient.Info old : TeamClient.restores) {
+            restoreCard(g, t, old, x, ry, w, top, listBottom);
+            ry += 39;
+        }
+        // сервер до 0.2.24 знает только последнюю распущенную
+        if (TeamClient.restores.isEmpty() && !TeamClient.restore.isEmpty()) {
             Kit.button(g, t, hits, x, ry, w, 15, Draw.ellipsize(tr("rysteams.lobby.restore", TeamClient.restore), w - 8, 12, Weight.REGULAR), false, mx, my, () -> TeamClient.action("restore"));
             ry += 19;
         }
@@ -1387,6 +1392,23 @@ public final class TeamScreen extends KeyedScreen {
             Draw.label(g, line, x, ny, 11, Weight.REGULAR, t.c("text.dim"));
             ny += 7.5f;
         }
+    }
+
+    /** Своя распущенная команда: карточка той же высоты, что приглашение. Полное имя и срок в подсказке. */
+    private void restoreCard(GuiGraphics g, Theme t, TeamClient.Info old, int x, int y, int w, int top, int bottom) {
+        Draw.roundBox(g, x, y, w, 36, 4.5f, t.c("status.bg"), t.c("cell.mark.border"));
+        teamTile(g, old.color(), old.icon(), x + 4, y + 4, 12, 3f);
+        String sub = tr("rysteams.lobby.disbanded") + " · " + plural("rysteams.count.members", old.count());
+        Draw.label(g, Draw.ellipsize(old.name(), w - 23, 12.5f, Weight.REGULAR), x + 19, y + 6.5f, 12.5f, Weight.REGULAR, t.c("text.primary"));
+        Draw.label(g, Draw.ellipsize(sub, w - 23, 11, Weight.REGULAR), x + 19, y + 14, 11, Weight.REGULAR, t.c("text.muted"));
+        Kit.button(g, t, hits, x + 4, y + 19, w - 8, 14, tr("rysteams.admin.restore"), false, mx, my, () -> TeamClient.action("restore", "team", old.id()));
+        if (hover(x, y, w, 36) && my >= top && my < bottom) tooltip = List.of(old.name(), sub, tr("rysteams.lobby.restore.left", left(old.until())));
+    }
+
+    /** Сколько осталось до срока: дни, в последние сутки часы. Округление вверх, как у отсчёта земли в RYSClaims. */
+    private static String left(long until) {
+        long hour = 3_600_000L, day = 24 * hour, ms = Math.max(1, until - System.currentTimeMillis());
+        return ms > day ? tr("rysteams.ago.day", (ms + day - 1) / day) : tr("rysteams.ago.hour", (ms + hour - 1) / hour);
     }
 
     private void answerButton(GuiGraphics g, Theme t, int x, int y, int w, String label, boolean accent, UUID team, String answer) {

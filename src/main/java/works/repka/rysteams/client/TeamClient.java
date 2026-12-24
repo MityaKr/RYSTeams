@@ -60,7 +60,10 @@ public final class TeamClient {
     /** «Сообщать о моей смерти»: хранится на сервере, по умолчанию включено. */
     public static boolean deathNotice = true;
     public static boolean serverMode;
+    /** Имя последней распущенной: только её и шлёт сервер до 0.2.24. */
     public static String restore = "";
+    /** Свои распущенные команды, которые ещё можно вернуть, последняя первой; {@code until} до какого времени. */
+    public static List<Info> restores = List.of();
     @Nullable public static MergeInfo merge;
     public static long undoUntil;
     public static final Map<UUID, Pres> PRESENCE = new HashMap<>();
@@ -80,7 +83,7 @@ public final class TeamClient {
     public static void reset() {
         team = null;
         feedAtJoin = -1;
-        teams = invites = allies = allyOffers = lobbyTeams = List.of();
+        teams = invites = allies = allyOffers = lobbyTeams = restores = List.of();
         pending = java.util.Set.of();
         allyMarks = List.of();
         online = List.of();
@@ -179,6 +182,7 @@ public final class TeamClient {
         deathNotice = t.getBoolean("deathNotice");
         serverMode = t.getBoolean("serverMode");
         restore = t.getString("restore");
+        restores = infos(t, "restores");
         undoUntil = t.contains("undoLeft") ? System.currentTimeMillis() + t.getLong("undoLeft") : 0;
         if (t.contains("merge")) {
             CompoundTag m = t.getCompound("merge");
