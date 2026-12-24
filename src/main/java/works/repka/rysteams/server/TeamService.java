@@ -304,7 +304,7 @@ public final class TeamService {
         // 0: когда лидер заходил, неизвестно (импорт), передавать не за что
         if (leader.lastSeen <= 0) return;
         if (now() - leader.lastSeen < team.autoTransferDays * DAY_MS) return;
-        Team.Member next = successor(team, leader.id);
+        Team.Member next = activeSuccessor(team, leader.id, now(), id -> online(id) != null);
         if (next == null) return;
         leader.role = Role.OFFICER;
         next.role = Role.LEADER;
@@ -507,12 +507,8 @@ public final class TeamService {
         out.putBoolean("deathNotice", !s.quietDeath.contains(me));
         out.putBoolean("serverMode", TeamsConfig.isServerMode());
         if (team == null) {
-            for (TeamStore.Archived a : s.archive) {
-                if (a.leader().equals(me) && !a.byAdmin()) {
-                    out.putString("restore", a.team().getString("name"));
-                    break;
-                }
-            }
+            int last = lastArchived(s, me);
+            if (last >= 0) out.putString("restore", s.archive.get(last).team().getString("name"));
         }
         Merge merge = team == null ? null : mergeOf(team.id);
         if (merge != null) {
@@ -710,7 +706,8 @@ public final class TeamService {
                         return;
                     }
                     team.requests.remove(who);
-                    addMember(team, who, asked, Role.MEMBER, false);
+                    // как и по приглашению «Принять»: личный прогресс переходит с игроком, «С нуля» он не выбирал
+                    addMember(team, who, asked, Role.MEMBER, true);
                 } else {
                     team.requests.remove(who);
                 }
@@ -1164,6 +1161,17 @@ public final class TeamService {
         return best;
     }
 
+    /** Преемник пропавшего лидера: из тех, кто в сети или заходил в пределах того же срока. Гостю роль не достаётся. */
+    static Team.Member activeSuccessor(Team team, UUID except, long now, java.util.function.Predicate<UUID> online) {
+        Team.Member best = null;
+        for (Team.Member m : team.members.values()) {
+            if (m.id.equals(except) || m.role == Role.GUEST) continue;
+            if (!online.test(m.id) && (m.lastSeen <= 0 || now - m.lastSeen >= team.autoTransferDays * DAY_MS)) continue;
+            if (best == null || m.role.ordinal() < best.role.ordinal()) best = m;
+        }
+        return best;
+    }
+
     /** У команды должен быть лидер: без него право MANAGE не получает никто. */
     static void ensureLeader(Team team) {
         for (Team.Member m : team.members.values()) if (m.role == Role.LEADER) return;
@@ -1221,7 +1229,10 @@ public final class TeamService {
         ALLY_OFFERS.remove(team.id);
         for (Set<UUID> offers : ALLY_OFFERS.values()) offers.remove(team.id);
         Presence.resend(team.members.keySet());
-        for (UUID id : new ArrayList<>(team.members.keySet())) {
+        // лидер уходит первым: по команде без лидера моды узнают роспуск и успевают прочитать роли остальных
+        List<UUID> order = new ArrayList<>(team.members.keySet());
+        order.sort(java.util.Comparator.comparing((UUID id) -> team.members.get(id).role));
+        for (UUID id : order) {
             team.members.remove(id);
             s.byPlayer.remove(id);
             // при роспуске копия остаётся всегда, независимо от правила «при уходе»
@@ -1318,7 +1329,7 @@ public final class TeamService {
             case "admin_restore" -> {
                 for (TeamStore.Archived entry : new ArrayList<>(s.archive)) {
                     if (entry.team().getUUID("id").equals(a.getUUID("team"))) {
-                        unarchive(entry);
+                        if (unarchive(entry) == null) toast(p, Component.translatable("rysteams.error.restore_busy"), true);
                         break;
                     }
                 }
@@ -1338,15 +1349,26 @@ public final class TeamService {
         sendAdmin(p);
     }
 
-    /** Возвращает команду из архива. Кто успел вступить в другую команду, остаётся там. */
-    private static Team unarchive(TeamStore.Archived entry) {
+    /** Запись архива, которую лидер может вернуть: распущенная последней. Роспуск администратором он отменить не может. -1: такой нет. */
+    static int lastArchived(TeamStore s, UUID leader) {
+        for (int i = s.archive.size() - 1; i >= 0; i--) {
+            TeamStore.Archived a = s.archive.get(i);
+            if (a.leader().equals(leader) && !a.byAdmin()) return i;
+        }
+        return -1;
+    }
+
+    /** Возвращает команду из архива. Кто успел вступить в другую команду, остаётся там. Некого вернуть: null, запись остаётся в архиве. */
+    static Team unarchive(TeamStore.Archived entry) {
         TeamStore s = store();
         Team team = Team.load(entry.team());
-        s.archive.remove(entry);
-        s.setDirty();
         if (s.teams.containsKey(team.id)) return null;
         team.members.keySet().removeIf(s.byPlayer::containsKey);
         if (team.members.isEmpty()) return null;
+        s.archive.remove(entry);
+        s.setDirty();
+        // при роспуске союзники забыли эту команду: союз заключают заново обе стороны
+        team.allies.clear();
         for (Team.Member m : team.members.values()) if (m.role == Role.LEADER) m.role = Role.OFFICER;
         if (team.members.get(entry.leader()) != null) team.members.get(entry.leader()).role = Role.LEADER;
         else ensureLeader(team);
@@ -1362,23 +1384,20 @@ public final class TeamService {
         TeamStore s = store();
         UUID me = p.getUUID();
         if (s.teamOf(me) != null) return;
-        for (Iterator<TeamStore.Archived> it = s.archive.iterator(); it.hasNext(); ) {
-            TeamStore.Archived a = it.next();
-            // роспуск администратором лидер отменить не может
-            if (!a.leader().equals(me) || a.byAdmin()) continue;
-            Team team = Team.load(a.team());
-            if (s.teams.containsKey(team.id)) return;
-            team.members.keySet().removeIf(id -> s.byPlayer.containsKey(id));
-            if (!team.members.containsKey(me)) team.members.put(me, new Team.Member(me, p.getGameProfile().getName(), Role.LEADER, now(), now()));
-            team.name = freeName(team.name, team);
-            s.teams.put(team.id, team);
-            for (UUID id : team.members.keySet()) s.byPlayer.put(id, team.id);
-            it.remove();
-            rejoined(team, me);
-            feed(team, Component.translatable("rysteams.feed.restored", p.getGameProfile().getName()));
-            touchLobby();
-            return;
-        }
+        int last = lastArchived(s, me);
+        if (last < 0) return;
+        Team team = Team.load(s.archive.get(last).team());
+        if (s.teams.containsKey(team.id)) return;
+        team.members.keySet().removeIf(id -> s.byPlayer.containsKey(id));
+        if (!team.members.containsKey(me)) team.members.put(me, new Team.Member(me, p.getGameProfile().getName(), Role.LEADER, now(), now()));
+        team.name = freeName(team.name, team);
+        team.allies.clear();
+        s.teams.put(team.id, team);
+        for (UUID id : team.members.keySet()) s.byPlayer.put(id, team.id);
+        s.archive.remove(last);
+        rejoined(team, me);
+        feed(team, Component.translatable("rysteams.feed.restored", p.getGameProfile().getName()));
+        touchLobby();
     }
 
     private static void setIdentity(ServerPlayer p, Team team, CompoundTag a) {
@@ -1650,26 +1669,27 @@ public final class TeamService {
             return;
         }
         TeamStore s = store();
-        UNDOS.remove(team.id);
         Team from = Team.load(u.from), into = Team.load(u.into);
         // возвращаются только те, кто сейчас в объединённой команде; ушедшие за эти секунды остаются, где они есть
         Set<UUID> current = new HashSet<>(team.members.keySet());
-        for (UUID id : current) s.byPlayer.remove(id);
         from.members.keySet().retainAll(current);
         into.members.keySet().retainAll(current);
+        if (from.members.isEmpty() || into.members.isEmpty()) {
+            // из одной команды вышли все: её земля, казна и прогресс вернулись бы команде, которой нет
+            toast(p, Component.translatable("rysteams.error.undo_empty"), true);
+            return;
+        }
+        UNDOS.remove(team.id);
+        for (UUID id : current) s.byPlayer.remove(id);
         ensureLeader(from);
         ensureLeader(into);
         s.teams.remove(team.id);
         // за эти секунды название могли занять: новая команда или переименование объединённой.
         // freeName только после remove: объединённая команда с тем же id ещё дала бы лишний суффикс
-        if (!into.members.isEmpty()) {
-            into.name = freeName(into.name, into);
-            s.teams.put(into.id, into);
-        }
-        if (!from.members.isEmpty()) {
-            from.name = freeName(from.name, from);
-            s.teams.put(from.id, from);
-        }
+        into.name = freeName(into.name, into);
+        s.teams.put(into.id, into);
+        from.name = freeName(from.name, from);
+        s.teams.put(from.id, from);
         for (UUID id : from.members.keySet()) s.byPlayer.put(id, from.id);
         for (UUID id : into.members.keySet()) s.byPlayer.put(id, into.id);
         // союзы других команд снова смотрят на прежние команды
@@ -1699,7 +1719,7 @@ public final class TeamService {
                 RYSTeams.LOG.warn("Merge undo listener failed", t);
             }
         }
-        if (s.teams.containsKey(into.id)) feed(into, Component.translatable("rysteams.feed.merge_undone"));
+        feed(into, Component.translatable("rysteams.feed.merge_undone"));
         touchLobby();
     }
 

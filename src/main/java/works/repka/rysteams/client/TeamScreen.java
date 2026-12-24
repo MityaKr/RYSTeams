@@ -1190,7 +1190,7 @@ public final class TeamScreen extends KeyedScreen {
             ClientEntry.SHOW_HUD.set(!ClientEntry.SHOW_HUD.get());
             ClientEntry.CLIENT_SPEC.save();
         });
-        // только для себя: сколько живут метки и в каком углу стоит карточка команды
+        // только для себя: сколько живут метки; угол карточки команды в общем окне ядра
         int seconds = ClientEntry.PING_SECONDS.get();
         ry = choiceRow(g, t, x + 7, ry, w - 14, tr("rysteams.personal.pings"), tr("rysteams.personal.seconds", seconds), () -> {
             int next = ClientEntry.PING_CHOICES[0];
@@ -1203,12 +1203,10 @@ public final class TeamScreen extends KeyedScreen {
             ClientEntry.PING_SECONDS.set(next);
             ClientEntry.CLIENT_SPEC.save();
         });
-        Anchors.Corner corner = Anchors.corner(Anchors.Element.TEAM_CARD);
-        choiceRow(g, t, x + 7, ry, w - 14, tr("rysteams.personal.card"), tr("rysteams.corner." + corner.name().toLowerCase(java.util.Locale.ROOT)), () -> {
-            Anchors.Corner[] order = {Anchors.Corner.BOTTOM_RIGHT, Anchors.Corner.BOTTOM_LEFT, Anchors.Corner.TOP_LEFT, Anchors.Corner.TOP_RIGHT};
-            int at = 0;
-            for (int i = 0; i < order.length; i++) if (order[i] == corner) at = i;
-            Anchors.setCorner(Anchors.Element.TEAM_CARD, order[(at + 1) % order.length]);
+        linkRow(g, t, x + 7, ry, w - 14, tr("ryscore.hud.title"), () -> {
+            // окно показывает то, что уже стояло на экране: пустое место ставит карточку в список, даже если её ещё не было видно
+            Anchors.place(Anchors.Element.TEAM_CARD, 0, 0, 0, 0);
+            Anchors.openLayout(this);
         });
         return y + cardH;
     }
@@ -1220,6 +1218,15 @@ public final class TeamScreen extends KeyedScreen {
         String shown = value + " ▾";
         float vw = Draw.labelWidth(shown, 12, Weight.REGULAR);
         Draw.label(g, shown, x + w - vw, y + 5, 12, Weight.REGULAR, hot ? t.c("accent") : t.c("text.primary"));
+        hits.add(x, y - 2, w, 12, b -> action.run());
+        return y + 13;
+    }
+
+    /** Строка-ссылка: открывает окно, стрелка справа, нажимается вся. */
+    private int linkRow(GuiGraphics g, Theme t, int x, int y, int w, String label, Runnable action) {
+        int color = hover(x, y - 2, w, 12) ? t.c("text.primary") : t.c("link");
+        Draw.label(g, label, x, y + 5, 12, Weight.REGULAR, color);
+        Icons.draw(g, Icons.Shape.CHEVRON_RIGHT, x + w - 7, y + 1.5f, 7, color);
         hits.add(x, y - 2, w, 12, b -> action.run());
         return y + 13;
     }

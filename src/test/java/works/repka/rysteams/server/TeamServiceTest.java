@@ -1,0 +1,207 @@
+package works.repka.rysteams.server;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import net.minecraft.SharedConstants;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.server.level.ServerPlayer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import works.repka.ryscore.team.TeamsApi;
+import works.repka.rysteams.api.Role;
+import works.repka.rysteams.data.Team;
+
+/** Действия с командами и порядок событий для других модов (24.12): заявка, пропавший лидер, архив, откат слияния. */
+class TeamServiceTest {
+    static final long DAY = 24 * 3_600_000L;
+    static final List<String> EVENTS = new ArrayList<>();
+    static final TeamsApi.Listener LISTENER = new TeamsApi.Listener() {
+        @Override
+        public void onJoined(UUID team, UUID player, boolean carry) {
+            EVENTS.add("joined " + player + " " + carry);
+        }
+
+        @Override
+        public void onLeft(UUID team, UUID player, boolean copy) {
+            EVENTS.add("left " + player + " " + copy);
+        }
+
+        @Override
+        public void onDisbanded(UUID team) {
+            EVENTS.add("disbanded " + team);
+        }
+
+        @Override
+        public void onMerged(UUID from, UUID into) {
+            EVENTS.add("merged " + from + " " + into);
+        }
+
+        @Override
+        public void onMergeUndone(UUID from, UUID into) {
+            // к этому времени обе команды снова есть: моды возвращают им землю, монеты и прогресс
+            TeamStore s = TeamService.store();
+            EVENTS.add("undone " + from + " " + into + " " + (s.teams.containsKey(from) && s.teams.containsKey(into)));
+        }
+    };
+
+    TeamStore store;
+    final UUID lena = UUID.randomUUID(), oleg = UUID.randomUUID(), ivan = UUID.randomUUID(), newbie = UUID.randomUUID();
+    Team a, b;
+
+    @BeforeAll
+    static void boot() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        TeamsApi.listen(LISTENER);
+    }
+
+    @AfterAll
+    static void stop() {
+        TeamService.stop();
+    }
+
+    @BeforeEach
+    void setUp() throws ReflectiveOperationException {
+        store = FakeServer.start();
+        a = team("Alpha", lena);
+        b = team("Beta", oleg);
+        EVENTS.clear();
+    }
+
+    private Team team(String name, UUID leader) {
+        Team t = new Team(UUID.randomUUID(), name, 0x59FF80, "minecraft:white_banner", 1);
+        store.teams.put(t.id, t);
+        member(t, leader, Role.LEADER, System.currentTimeMillis());
+        return t;
+    }
+
+    private Team.Member member(Team t, UUID id, Role role, long seen) {
+        Team.Member m = new Team.Member(id, "P" + id.toString().substring(0, 4), role, 1, seen);
+        t.members.put(id, m);
+        store.byPlayer.put(id, t.id);
+        return m;
+    }
+
+    private static void act(UUID who, String action, Object... args) throws ReflectiveOperationException {
+        ServerPlayer p = FakeServer.player(who, "P" + who.toString().substring(0, 4));
+        CompoundTag tag = new CompoundTag();
+        for (int i = 0; i < args.length; i += 2) tag.putUUID((String) args[i], (UUID) args[i + 1]);
+        TeamService.handle(p, action, tag);
+    }
+
+    private void merge() throws ReflectiveOperationException {
+        // Alpha предлагает, Beta вливается в неё
+        act(lena, "merge_propose", "team", b.id);
+        act(oleg, "merge_confirm");
+        assertEquals(List.of("merged " + b.id + " " + a.id), EVENTS);
+        EVENTS.clear();
+    }
+
+    @Test
+    void requestBringsProgress() throws ReflectiveOperationException {
+        a.requests.put(newbie, "Newbie");
+        act(lena, "accept_request", "player", newbie);
+        assertEquals(a.id, store.byPlayer.get(newbie));
+        assertEquals(List.of("joined " + newbie + " true"), EVENTS);
+    }
+
+    @Test
+    void absentLeaderIsReplacedByWhoPlays() {
+        long now = 100 * DAY;
+        a.autoTransferDays = 14;
+        a.members.get(lena).lastSeen = now - 30 * DAY;
+        member(a, ivan, Role.OFFICER, now - 20 * DAY);
+        member(a, oleg, Role.GUEST, now - DAY);
+        assertNull(TeamService.activeSuccessor(a, lena, now, id -> false), "офицер тоже пропал, гостю роль не достаётся");
+        member(a, newbie, Role.MEMBER, now - 20 * DAY);
+        assertEquals(newbie, TeamService.activeSuccessor(a, lena, now, newbie::equals).id, "вошёл сейчас");
+        a.members.get(ivan).lastSeen = now - 13 * DAY;
+        assertEquals(ivan, TeamService.activeSuccessor(a, lena, now, newbie::equals).id, "офицер заходил в срок и старше");
+        a.members.get(ivan).lastSeen = 0;
+        assertEquals(newbie, TeamService.activeSuccessor(a, lena, now, newbie::equals).id, "когда заходил, неизвестно");
+    }
+
+    @Test
+    void theLastDisbandedTeamComesBack() throws ReflectiveOperationException {
+        a.allies.add(b.id);
+        b.allies.add(a.id);
+        act(lena, "disband");
+        Team real = team("Real", lena);
+        real.allies.add(b.id);
+        b.allies.add(real.id);
+        act(lena, "disband");
+        assertEquals(2, store.archive.size());
+        assertEquals("Real", store.archive.get(TeamService.lastArchived(store, lena)).team().getString("name"));
+        act(lena, "restore");
+        assertEquals(real.id, store.byPlayer.get(lena));
+        assertTrue(store.teams.get(real.id).allies.isEmpty(), "союз заключают заново: Beta нас союзником уже не считает");
+        assertTrue(b.allies.isEmpty());
+        assertEquals(1, store.archive.size());
+        assertEquals(-1, TeamService.lastArchived(store, oleg));
+    }
+
+    /** RYSClaims узнаёт роспуск по команде без лидера: он уходит первым, даже если вступил последним. */
+    @Test
+    void leaderLeavesFirstOnDisband() throws ReflectiveOperationException {
+        a.members.get(lena).role = Role.GUEST;
+        member(a, newbie, Role.MEMBER, 1);
+        member(a, ivan, Role.LEADER, 1);
+        act(ivan, "disband");
+        assertEquals(List.of("left " + ivan + " true", "left " + newbie + " true", "left " + lena + " true", "disbanded " + a.id), EVENTS);
+    }
+
+    @Test
+    void archivedTeamWaitsWhileEveryoneIsElsewhere() throws ReflectiveOperationException {
+        a.allies.add(b.id);
+        act(lena, "disband");
+        TeamStore.Archived entry = store.archive.get(0);
+        member(b, lena, Role.MEMBER, 1);
+        assertNull(TeamService.unarchive(entry));
+        assertEquals(1, store.archive.size(), "запись на месте: люди выйдут, и команду можно вернуть");
+        b.members.remove(lena);
+        store.byPlayer.remove(lena);
+        Team back = TeamService.unarchive(entry);
+        assertNotNull(back);
+        assertEquals(a.id, store.byPlayer.get(lena));
+        assertTrue(back.allies.isEmpty());
+        assertTrue(store.archive.isEmpty());
+    }
+
+    /** Порядок для модов: сначала onLeft вступивших после слияния, потом onMergeUndone, и обе команды уже на месте. */
+    @Test
+    void mergeUndoOrder() throws ReflectiveOperationException {
+        merge();
+        a = store.teams.get(a.id);
+        a.requests.put(newbie, "Newbie");
+        act(lena, "accept_request", "player", newbie);
+        EVENTS.clear();
+        act(lena, "merge_undo");
+        assertEquals(List.of("left " + newbie + " true", "undone " + b.id + " " + a.id + " true"), EVENTS);
+        assertEquals(a.id, store.byPlayer.get(lena));
+        assertEquals(b.id, store.byPlayer.get(oleg));
+        assertNull(store.byPlayer.get(newbie));
+    }
+
+    /** Из влитой команды вышли все: вернуть землю и казну некому, слияние остаётся. */
+    @Test
+    void mergeStaysWhenOneSideIsGone() throws ReflectiveOperationException {
+        merge();
+        act(oleg, "leave");
+        EVENTS.clear();
+        act(lena, "merge_undo");
+        assertTrue(EVENTS.isEmpty(), EVENTS.toString());
+        assertFalse(store.teams.containsKey(b.id));
+        assertEquals(a.id, store.byPlayer.get(lena));
+        assertTrue(store.teams.get(a.id).members.containsKey(lena));
+    }
+}

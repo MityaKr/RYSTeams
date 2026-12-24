@@ -2,6 +2,18 @@
 
 Версия, изменения. Тексты для игроков здесь черновые, пока автор их не одобрит.
 
+## 0.2.23 (24.12.2026)
+
+* Вступаешь по заявке, и твой прогресс квестов переходит с тобой, как и по приглашению. Раньше заявка молча работала как «С нуля».
+* Роль пропавшего лидера получает тот, кто сам играет: сейчас в сети или заходил в тот же срок. Раньше она могла достаться другому пропавшему. Гостю она не достаётся.
+* Длинное сообщение в канал команды или союза больше не выкидывает с сервера.
+* «Вернуть команду» предлагает ту, что распущена последней.
+* Возвращённая команда заключает союзы заново: раньше она считала бывших союзников своими, а они её нет.
+* Администратор: если все участники распущенной команды уже в других, «Вернуть» так и говорит, а запись остаётся в архиве.
+* Слияние нельзя отменить, когда из одной из команд уже все вышли: её земля и казна достались бы никому.
+* Угол карточки команды выбирается в одном месте, в окне «Расположение на экране». В настройках команды строка, которая его открывает. Выбранный раньше угол остаётся.
+* EN: Joining by request brings your quest progress along, the same as accepting an invite. The role of an absent leader goes to someone who plays: online now or seen within the same time, never to a guest. A long message in the team or ally channel no longer disconnects you. "Restore team" offers the team disbanded last. A restored team makes its alliances anew. For admins: if every member of a disbanded team is already in another one, "Restore" says so and the record stays in the archive. A merge can't be undone once everyone from one of the teams has left. The corner of the team card is chosen in one place, the "HUD layout" window; a line in the team settings opens it, and the corner you chose before stays.
+
 ## 0.2.22 (24.12.2026)
 
 * Кнопка приглашения и клавиша «Без переноса» теперь «С нуля». Подсказка в окне команды говорит, что это значит: твой прогресс квестов не добавится к прогрессу команды.

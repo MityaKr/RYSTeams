@@ -6,6 +6,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.StringUtil;
 import net.neoforged.neoforge.client.event.ClientChatEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -68,6 +69,11 @@ public final class ChatChannels {
     private static void onSend(ClientChatEvent e) {
         String message = e.getMessage();
         if (channel == GENERAL || TeamClient.team == null || message.startsWith("/") || message.startsWith("!")) return;
-        e.setMessage((channel == ALLIES ? "!!" : "!") + message);
+        e.setMessage(prefixed(channel == ALLIES ? "!!" : "!", message));
+    }
+
+    /** Префикс канала входит в те же 256 знаков, что и текст: длиннее пакет чата не пишется и рвёт соединение. */
+    static String prefixed(String prefix, String message) {
+        return StringUtil.trimChatMessage(prefix + message);
     }
 }
