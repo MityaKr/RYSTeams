@@ -10,16 +10,20 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 import works.repka.ryscore.theme.Theme;
 import works.repka.ryscore.theme.ThemeManager;
 import works.repka.ryscore.ui.Draw;
 import works.repka.ryscore.ui.Kit;
 import works.repka.ryscore.ui.Scroller;
 import works.repka.ryscore.ui.Type.Weight;
+import works.repka.rysteams.api.Role;
 
 /** Экран администратора: все команды, архив распущенных, импорт из FTB Teams. Открывается командой {@code /rysteams admin}. */
 public final class AdminScreen extends KeyedScreen {
-    private record Row(UUID id, String name, int color, String icon, int count, String leader, long time) {}
+    private record Row(UUID id, String name, int color, String icon, int count, String leader, long time, List<Person> members) {}
+
+    private record Person(UUID id, String name, Role role) {}
 
     private static final int W = 520, H = 340, HEADER = 32, ROW = 26, STEP = 29;
 
@@ -31,6 +35,10 @@ public final class AdminScreen extends KeyedScreen {
     private long armedUntil;
     private int mx, my, scroll;
     private final Scroller scroller = new Scroller();
+    /** Команда, которой выбирают лидера; null, пока окошко закрыто. */
+    private @Nullable UUID leaderFor;
+    private final Scroller peopleScroller = new Scroller();
+    private @Nullable List<String> tooltip;
 
     public AdminScreen(CompoundTag data) {
         super(Component.translatable("rysteams.admin.title"));
@@ -46,7 +54,12 @@ public final class AdminScreen extends KeyedScreen {
     }
 
     private static Row row(CompoundTag x) {
-        return new Row(x.getUUID("id"), x.getString("name"), x.getInt("color"), x.getString("icon"), x.getInt("count"), x.getString("leader"), x.getLong("time"));
+        List<Person> members = new ArrayList<>();
+        for (Tag m : x.getList("members", Tag.TAG_COMPOUND)) {
+            CompoundTag c = (CompoundTag) m;
+            members.add(new Person(c.getUUID("id"), c.getString("name"), Role.parse(c.getString("role"))));
+        }
+        return new Row(x.getUUID("id"), x.getString("name"), x.getInt("color"), x.getString("icon"), x.getInt("count"), x.getString("leader"), x.getLong("time"), members);
     }
 
     private static String tr(String key, Object... args) {
@@ -69,6 +82,12 @@ public final class AdminScreen extends KeyedScreen {
         mx = mouseX;
         my = mouseY;
         hits.clear();
+        tooltip = null;
+        Row picked = null;
+        for (Row r : teams) if (r.id.equals(leaderFor)) picked = r;
+        if (picked == null) leaderFor = null;
+        // под окошком выбора ничего не подсвечивается
+        if (picked != null) mx = my = -1;
         renderBackground(g, mouseX, mouseY, partialTick);
         int pw = Math.min(width - 8, W), ph = Math.min(height - 8, H);
         int px = (width - pw) / 2, py = (height - ph) / 2;
@@ -97,6 +116,69 @@ public final class AdminScreen extends KeyedScreen {
         }
         g.disableScissor();
         hits.unclip();
+        if (picked != null) {
+            mx = mouseX;
+            my = mouseY;
+            leaderPopup(g, t, picked);
+        }
+        if (tooltip != null) Kit.tooltip(g, t, tooltip, mouseX, mouseY);
+    }
+
+    /** Выбор лидера: участники команды, у каждого кнопка с подтверждением. Нажатие мимо, E и Esc закрывают. */
+    private void leaderPopup(GuiGraphics g, Theme t, Row team) {
+        int w = Math.min(width - 24, 240), rowH = 20, listH = Math.min(team.members.size() * rowH, Math.min(height - 60, 220)), h = 24 + listH + 6;
+        int x = (width - w) / 2, y = (height - h) / 2;
+        hits.clear();
+        hits.add(0, 0, width, height, b -> closeLayer());
+        hits.add(x, y, w, h, b -> { });
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 300);
+        g.fill(0, 0, width, height, t.c("overlay"));
+        panel(g, t, x, y, w, h);
+        Draw.label(g, Draw.ellipsize(tr("rysteams.admin.leader.title", team.name), w - 30, 13, Weight.SEMIBOLD), x + 8, y + 12, 13, Weight.SEMIBOLD, t.c("text.primary"));
+        boolean hot = Kit.over(mx, my, x + w - 19, y + 4, 15, 15);
+        Draw.cross(g, x + w - 15, y + 8, hot ? t.c("accent") : t.c("button.fg"));
+        hits.add(x + w - 19, y + 4, 15, 15, b -> closeLayer());
+        int top = y + 24, shift = Math.round(peopleScroller.update(Math.max(0, team.members.size() * rowH - listH)));
+        hits.clip(top, top + listH);
+        Draw.scissor(g, x + 1, top, x + w - 1, top + listH);
+        int ry = top - shift;
+        for (Person p : team.members) {
+            TeamHud.face(g, p.id, x + 8, ry + 4, 12);
+            String role = tr("rysteams.role." + p.role.key() + ".title");
+            String label = tr("rysteams.admin.leader.make");
+            int bw = p.role == Role.LEADER ? 0 : (int) Math.ceil(Kit.buttonWidth(label, 12));
+            float rw = Draw.labelWidth(role, 11, Weight.REGULAR);
+            String name = Draw.ellipsize(p.name, w - 24 - bw - rw - 20, 12.5f, Weight.REGULAR);
+            Draw.label(g, name, x + 24, ry + 10, 12.5f, Weight.REGULAR, t.c("text.primary"));
+            Draw.label(g, role, x + 24 + Draw.labelWidth(name, 12.5f, Weight.REGULAR) + 5, ry + 10, 11, Weight.REGULAR,
+                p.role == Role.LEADER ? t.c("accent") : t.c("text.muted"));
+            if (bw > 0) {
+                confirm(g, t, x + w - bw - 7, ry + 3, bw, 14, label, "l" + team.id + p.id, () -> {
+                    CompoundTag a = new CompoundTag();
+                    a.putUUID("team", team.id);
+                    a.putUUID("player", p.id);
+                    TeamClient.action("admin_leader", a);
+                    closeLayer();
+                });
+            }
+            ry += rowH;
+        }
+        g.disableScissor();
+        hits.unclip();
+        g.pose().popPose();
+    }
+
+    @Override
+    protected boolean layerOpen() {
+        return leaderFor != null;
+    }
+
+    @Override
+    protected void closeLayer() {
+        leaderFor = null;
+        armed = "";
+        peopleScroller.reset();
     }
 
     private void panel(GuiGraphics g, Theme t, int x, int y, int w, int h) {
@@ -137,6 +219,14 @@ public final class AdminScreen extends KeyedScreen {
         TeamScreen.teamTile(g, r.color, r.icon, x + 5, y + 4, 18, 4.5f);
         int bw = (int) Math.ceil(Kit.buttonWidth(label, 12));
         float room = w - 28 - bw - 10;
+        // лидера выбирают из двух и больше; сервер до 0.2.25 состав не присылает
+        if (r.members.size() > 1) {
+            String leader = tr("rysteams.admin.leader");
+            int lw = (int) Math.ceil(Kit.buttonWidth(leader, 12)), lx = x + w - bw - 5 - 3 - lw;
+            room -= lw + 3;
+            Kit.button(g, t, hits, lx, y + 6, lw, 14, leader, false, mx, my, () -> leaderFor = r.id);
+            if (Kit.over(mx, my, lx, y + 6, lw, 14)) tooltip = List.of(tr("rysteams.admin.leader.tip"));
+        }
         Draw.label(g, Draw.ellipsize(r.name, room, 13, Weight.SEMIBOLD), x + 28, y + 9, 13, Weight.SEMIBOLD, t.c("text.primary"));
         Draw.label(g, Draw.ellipsize(sub, room, 11, Weight.REGULAR), x + 28, y + 18, 11, Weight.REGULAR, t.c("text.muted"));
         confirm(g, t, x + w - bw - 5, y + 6, bw, 14, label, key, action);
@@ -168,7 +258,7 @@ public final class AdminScreen extends KeyedScreen {
 
     @Override
     protected boolean onScroll(double x, double y, double dx, double dy) {
-        scroller.by(-(float) dy * 18);
+        (leaderFor != null ? peopleScroller : scroller).by(-(float) dy * 18);
         return true;
     }
 }

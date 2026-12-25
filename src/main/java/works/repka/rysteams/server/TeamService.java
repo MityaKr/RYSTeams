@@ -26,6 +26,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import org.jetbrains.annotations.Nullable;
 import net.minecraft.server.level.ServerPlayer;
+import works.repka.ryscore.claims.ClaimsApi;
 import works.repka.ryscore.team.TeamsApi;
 import works.repka.rysteams.RYSTeams;
 import works.repka.rysteams.TeamsConfig;
@@ -101,6 +102,17 @@ public final class TeamService {
      * остальным только строка «+игрок» или «−игрок», а не полное состояние всем.
      */
     private static final Set<UUID> JOINED = new LinkedHashSet<>(), LEFT = new LinkedHashSet<>();
+    /** Сколько сообщений канала команды ждёт вошедшего: уходит ему сразу после состояния. */
+    private static final Map<UUID, Integer> MISSED_CHAT = new HashMap<>();
+    /** Источник записей ленты, которые были сообщениями в канал команды, пока в сети никого не было. */
+    static final String SOURCE_CHAT = "chat";
+    /** Сколько таких сообщений хранит лента и сколько дней. */
+    static final int CHAT_LIMIT = 20;
+    static final long CHAT_MS = 7 * DAY_MS;
+    /** Вопрос к {@code TeamsApi.can}: видны ли координаты игрока другим. Без этого мода и до 0.2.25 ответ всегда «да». */
+    public static final String SHOW_POSITION = RYSTeams.MODID + ":show_position";
+    /** Данные команды от мода земли: что её земля открывает союзу, {@code build}, {@code open}, {@code use}, {@code entity}. */
+    public static final ResourceLocation ALLY_OPENS = ResourceLocation.fromNamespaceAndPath(RYSTeams.MODID, "ally_opens");
     private static int ticks;
 
     private TeamService() {}
@@ -119,6 +131,7 @@ public final class TeamService {
         DIRTY_PLAYERS.clear();
         JOINED.clear();
         LEFT.clear();
+        MISSED_CHAT.clear();
         Presence.reset();
         FtbImport.repairNames(s);
         repair(store());
@@ -221,6 +234,8 @@ public final class TeamService {
                     }
                     autoTransfer(team);
                     DIRTY.add(team.id);
+                    int chat = missedChat(team, m.lastSeen);
+                    if (chat > 0) MISSED_CHAT.put(id, chat);
                 }
             }
         } catch (RuntimeException e) {
@@ -245,6 +260,7 @@ public final class TeamService {
         Presence.forget(id);
         BUCKETS.remove(id);
         COOLDOWN.remove(id);
+        MISSED_CHAT.remove(id);
         // остальным строка «−игрок»; вошедший и тут же вышедший никому не нужен
         if (!JOINED.remove(id)) LEFT.add(id);
         DIRTY_PLAYERS.remove(id);
@@ -293,6 +309,7 @@ public final class TeamService {
         }
         TeamStore s = store();
         if (s.archive.removeIf(a -> t - a.time() > ARCHIVE_MS)) s.setDirty();
+        for (Team team : s.teams.values()) if (team.trimFeed(SOURCE_CHAT, CHAT_LIMIT, t - CHAT_MS)) touch(team);
     }
 
     /** Раз в секунду: снять истёкшие метки и метки гибели, к которым подошёл сам погибший. */
@@ -369,6 +386,13 @@ public final class TeamService {
             if (!lobby && !players.contains(p.getUUID()) && (team == null || !dirty.contains(team))) continue;
             try {
                 ModNetwork.send(p, stateFor(p, shared));
+                Integer chat = MISSED_CHAT.remove(p.getUUID());
+                if (chat != null) {
+                    CompoundTag x = new CompoundTag();
+                    x.putString("type", "missed_chat");
+                    x.putInt("n", chat);
+                    ModNetwork.send(p, x);
+                }
             } catch (RuntimeException e) {
                 RYSTeams.LOG.error("State was not sent to {}", p.getGameProfile().getName(), e);
             }
@@ -450,7 +474,30 @@ public final class TeamService {
         x.putString("icon", t.icon);
         x.putInt("count", t.members.size());
         x.putString("join", t.join.name());
+        int opens = allyOpens(t);
+        if (opens >= 0) x.putInt("opens", opens);
         return x;
+    }
+
+    /**
+     * Что земля команды открывает союзу, биты {@code ClaimsApi.Action} по порядку. Считает мод земли и кладёт в данные
+     * команды ({@link #ALLY_OPENS}); -1, если мода земли нет или он ещё не ответил: тогда значков нет вовсе.
+     */
+    static int allyOpens(Team t) {
+        if (!ClaimsApi.get().present()) return -1;
+        return openBits(t.modData.get(ALLY_OPENS.toString()));
+    }
+
+    static int openBits(@Nullable Tag data) {
+        if (!(data instanceof CompoundTag x) || x.isEmpty()) return -1;
+        int bits = 0;
+        for (ClaimsApi.Action a : ClaimsApi.Action.values()) if (x.getBoolean(a.name().toLowerCase(java.util.Locale.ROOT))) bits |= 1 << a.ordinal();
+        return bits;
+    }
+
+    /** Мод земли сообщил новое «что открыто союзу»: оно видно и своим, и тем, кто думает о союзе. */
+    public static void landRightsChanged() {
+        if (server != null) touchLobby();
     }
 
     private static ListTag summaries(Collection<UUID> ids) {
@@ -771,8 +818,7 @@ public final class TeamService {
                     denied(p);
                     return;
                 }
-                team.members.get(me).role = Role.OFFICER;
-                m.role = Role.LEADER;
+                makeLeader(team, m);
                 feed(team, Component.translatable("rysteams.feed.leader", m.name));
             }
             case "disband" -> {
@@ -1236,20 +1282,53 @@ public final class TeamService {
         feed(team, Component.translatable("rysteams.feed.left", self.name));
     }
 
+    /** Снимок в архив; всё, что ждало ответа этой команды, снимается. */
+    private static void toArchive(Team team, UUID leader, boolean byAdmin) {
+        CompoundTag snapshot = team.save(false);
+        ListTag feed = snapshot.getList("feed", Tag.TAG_COMPOUND);
+        while (feed.size() > ARCHIVE_FEED) feed.remove(feed.size() - 1);
+        store().archive.add(new TeamStore.Archived(snapshot, leader, now(), byAdmin));
+        MERGES.values().removeIf(m -> m.involves(team.id));
+        UNDOS.remove(team.id);
+        ALLY_OFFERS.remove(team.id);
+        for (Set<UUID> offers : ALLY_OFFERS.values()) offers.remove(team.id);
+    }
+
+    /** Команда из одного уступает место перенесённой ({@link TeamMove}): в архив для оператора, без событий ухода и роспуска. */
+    static void archiveQuietly(Team team, UUID leader) {
+        TeamStore s = store();
+        toArchive(team, leader, true);
+        s.teams.remove(team.id);
+        for (UUID id : team.members.keySet()) s.byPlayer.remove(id);
+        for (Team other : s.teams.values()) if (other.allies.remove(team.id)) touch(other);
+    }
+
+    /** Действующих приглашений у игрока. */
+    static int invites(UUID player) {
+        int n = 0;
+        for (Invite i : INVITES.getOrDefault(player, List.of())) if (i.expires >= now()) n++;
+        return n;
+    }
+
+    /** Игрок перенесён на новый UUID ({@link TeamMove}): то, что живёт в памяти, и рассылка тем, кто в сети. */
+    static void moved(UUID from, UUID to, String name, boolean invites, java.util.Collection<Team> changed) {
+        List<Invite> list = INVITES.remove(from);
+        if (list != null && invites) INVITES.computeIfAbsent(to, k -> new ArrayList<>()).addAll(list);
+        UNDOS.replaceAll((id, u) -> new Undo(TeamMove.swapped(u.from, from, to, name), TeamMove.swapped(u.into, from, to, name), u.fromId, u.intoId, u.deadline));
+        for (Team t : changed) {
+            Presence.resend(t.members.keySet());
+            touch(t);
+        }
+        touchLobby();
+    }
+
     /**
      * Роспуск: команда уходит в архив, каждый участник уходит из неё с копией прогресса.
      * @param byAdmin распустил администратор: вернуть команду может только он
      */
     private static void disband(Team team, UUID leader, boolean byAdmin) {
         TeamStore s = store();
-        CompoundTag snapshot = team.save(false);
-        ListTag feed = snapshot.getList("feed", Tag.TAG_COMPOUND);
-        while (feed.size() > ARCHIVE_FEED) feed.remove(feed.size() - 1);
-        s.archive.add(new TeamStore.Archived(snapshot, leader, now(), byAdmin));
-        MERGES.values().removeIf(m -> m.involves(team.id));
-        UNDOS.remove(team.id);
-        ALLY_OFFERS.remove(team.id);
-        for (Set<UUID> offers : ALLY_OFFERS.values()) offers.remove(team.id);
+        toArchive(team, leader, byAdmin);
         Presence.resend(team.members.keySet());
         // лидер уходит первым: по команде без лидера моды узнают роспуск и успевают прочитать роли остальных
         List<UUID> order = new ArrayList<>(team.members.keySet());
@@ -1322,7 +1401,17 @@ public final class TeamService {
         ListTag teams = new ListTag();
         for (Team t : s.teams.values()) {
             Team.Member leader = t.leader();
-            teams.add(adminRow(t.id, t.name, t.color, t.icon, t.members.size(), leader == null ? "" : leader.name, t.created));
+            CompoundTag row = adminRow(t.id, t.name, t.color, t.icon, t.members.size(), leader == null ? "" : leader.name, t.created);
+            ListTag members = new ListTag();
+            for (Team.Member m : t.members.values()) {
+                CompoundTag x = new CompoundTag();
+                x.putUUID("id", m.id);
+                x.putString("name", m.name);
+                x.putString("role", m.role.key());
+                members.add(x);
+            }
+            row.put("members", members);
+            teams.add(row);
         }
         out.put("teams", teams);
         ListTag archive = new ListTag();
@@ -1348,6 +1437,14 @@ public final class TeamService {
                 Team.Member leader = team.leader();
                 disband(team, leader == null ? p.getUUID() : leader.id, true);
             }
+            case "admin_leader" -> {
+                Team team = s.teams.get(a.getUUID("team"));
+                Team.Member next = team == null ? null : team.members.get(a.getUUID("player"));
+                if (next != null && adminLeader(team, next)) {
+                    // общий журнал RYSHelm другим модам не открыт: запись в логе сервера и в ленте самой команды
+                    RYSTeams.LOG.info("Admin {} made {} the leader of team {} ({})", p.getGameProfile().getName(), next.name, team.name, team.id);
+                }
+            }
             case "admin_restore" -> {
                 for (TeamStore.Archived entry : new ArrayList<>(s.archive)) {
                     if (entry.team().getUUID("id").equals(a.getUUID("team"))) {
@@ -1369,6 +1466,21 @@ public final class TeamService {
             }
         }
         sendAdmin(p);
+    }
+
+    /** @return false, если он и так лидер */
+    static boolean adminLeader(Team team, Team.Member next) {
+        if (next.role == Role.LEADER) return false;
+        makeLeader(team, next);
+        feed(team, Component.translatable("rysteams.feed.admin_leader", next.name));
+        return true;
+    }
+
+    /** Прежний лидер остаётся офицером. */
+    private static void makeLeader(Team team, Team.Member next) {
+        for (Team.Member m : team.members.values()) if (m.role == Role.LEADER) m.role = Role.OFFICER;
+        next.role = Role.LEADER;
+        touch(team);
     }
 
     /**
@@ -1867,12 +1979,35 @@ public final class TeamService {
                 if (t != null) targets.addAll(t.members.keySet());
             }
         }
+        // своих в сети никого: сообщение ложится в ленту, и пишущий видит, что его прочтут позже
+        if (own && keepChat(team, p.getUUID(), name, text)) {
+            line.append(Component.literal(" · ").append(Component.translatableWithFallback("rysteams.chat.kept", "they will read it on login"))
+                .withStyle(Style.EMPTY.withBold(false).withColor(ChatFormatting.DARK_GRAY)));
+        }
         for (UUID id : targets) {
             ServerPlayer target = online(id);
             if (target != null) target.sendSystemMessage(line);
         }
         return true;
     }
+
+    /** Кладёт сообщение в ленту, когда в команде есть кому его прочесть, но никого из них нет в сети. */
+    static boolean keepChat(Team team, UUID from, String name, String text) {
+        if (team.members.size() < 2) return false;
+        for (UUID id : team.members.keySet()) if (!id.equals(from) && online(id) != null) return false;
+        feed(team, SOURCE_CHAT, Component.literal(name + ": " + text), CHAT_ICON, false, "");
+        team.trimFeed(SOURCE_CHAT, CHAT_LIMIT, now() - CHAT_MS);
+        return true;
+    }
+
+    /** Сколько сообщений канала пришло после прошлого выхода игрока. */
+    static int missedChat(Team team, long lastSeen) {
+        int n = 0;
+        for (Team.Feed f : team.feed) if (f.source().equals(SOURCE_CHAT) && f.time() > lastSeen) n++;
+        return n;
+    }
+
+    private static final String CHAT_ICON = "minecraft:writable_book";
 
     // --- API ---
 

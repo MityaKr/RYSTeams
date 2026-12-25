@@ -9,21 +9,32 @@ import works.repka.ryscore.ui.Notice;
 
 /**
  * Приглашение и строки команд в общих уведомлениях семьи (RYSCore {@link Notice}, макет {@code _audit/notify}, вариант A): справа
- * вверху, в колонке тостов игры, поверх окон. Строка («Lena_R вошла в команду») живёт 3,5 с, новая заменяет прежнюю; ошибка красная.
+ * вверху, в колонке тостов игры, поверх окон. Строка («Lena_R вошла в команду») живёт 3,5 с; ошибка красная.
  * Приглашение — карточка с кнопками: она висит, пока виден таймер приглашения, клавиши Y и N ядра (RYSCore 1.14) отвечают на неё, U работает как раньше.
  */
 final class TeamNotices {
     static final long ROW_MS = 3500;
-    private static final String ROW = "row";
     /** Какое приглашение сейчас в уведомлениях: команда и срок, чтобы повторное с новым сроком встало заново. */
     private static String shown = "";
 
     private TeamNotices() {}
 
     static void row(Component text, boolean bad) {
-        Notice row = Notice.row(Notice.TEAMS, ROW).icon(Icons.Shape.USERS).title(text.getString()).millis(ROW_MS);
+        // свой id у каждого текста: разные строки ждут закрытия окна рядом, та же самая заменяет себя
+        Notice row = Notice.row(Notice.TEAMS, "row:" + text.getString()).icon(Icons.Shape.USERS).title(text.getString()).millis(ROW_MS);
         if (bad) row.bad();
         row.show();
+    }
+
+    /** Сообщения канала команды, пришедшие без игрока: число, клик открывает ленту команды. */
+    static void missedChat(int n) {
+        if (n <= 0) return;
+        Notice.card(Notice.TEAMS, "missed_chat").item(TeamClient.icon("minecraft:writable_book"))
+            .title(tr("rysteams.notice.chat", n))
+            .lines(tr("rysteams.notice.chat.line"))
+            .action(() -> Minecraft.getInstance().setScreen(new TeamScreen()))
+            .millis(8000)
+            .show();
     }
 
     /** Каждый тик клиента: новое приглашение встаёт в уведомления. */
@@ -42,7 +53,7 @@ final class TeamNotices {
             .lines(tr("rysteams.notice.invite", invite.name()), tr("rysteams.notice.invite_short", invite.name()))
             .item(TeamClient.icon(invite.icon()))
             .accept(tr("rysteams.notice.accept"), () -> ClientEntry.answer("accept"))
-            .button(tr("rysteams.invite.fresh"), false, () -> ClientEntry.answer("fresh"))
+            .button(tr("rysteams.invite.fresh"), false, () -> ClientEntry.answer("fresh"), tr("rysteams.invite.fresh.tip"))
             .decline(tr("rysteams.notice.no"), () -> ClientEntry.answer("no"))
             .alive(() -> TeamClient.inviteVisible() && TeamClient.invites.get(0).id().equals(team))
             .sound(Notice.Sound.INVITE);

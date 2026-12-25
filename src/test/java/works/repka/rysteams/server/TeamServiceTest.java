@@ -270,4 +270,59 @@ class TeamServiceTest {
         assertEquals(a.id, store.byPlayer.get(lena));
         assertTrue(store.teams.get(a.id).members.containsKey(lena));
     }
+
+    /** Своих в сети никого: сообщение канала ложится в ленту, вошедший видит, сколько он пропустил. */
+    @Test
+    void lonelyTeamMessageWaitsInFeed() {
+        assertFalse(TeamService.keepChat(a, lena, "Lena", "one"), "в команде на одного читать некому");
+        Team.Member friend = member(a, ivan, Role.MEMBER, System.currentTimeMillis() - 1000);
+        assertTrue(TeamService.keepChat(a, lena, "Lena", "one"));
+        assertTrue(TeamService.keepChat(a, lena, "Lena", "two"));
+        assertEquals(TeamService.SOURCE_CHAT, a.feed.peekFirst().source());
+        assertEquals(2, TeamService.missedChat(a, friend.lastSeen));
+        assertEquals(0, TeamService.missedChat(a, System.currentTimeMillis() + 1), "прочитанное не считается");
+        assertEquals(2, TeamService.missedChat(Team.load(a.save(false)), friend.lastSeen), "лента переживает перезапуск");
+    }
+
+    /** Предел и срок: хранятся последние двадцать за неделю, остальная лента не трогается. */
+    @Test
+    void keptMessagesHaveLimitAndTerm() {
+        member(a, ivan, Role.MEMBER, 1);
+        long now = System.currentTimeMillis();
+        a.addFeed(new Team.Feed(now - 30 * DAY, "teams", "{}", "", false, ""));
+        a.addFeed(new Team.Feed(now - 8 * DAY, TeamService.SOURCE_CHAT, "{}", "", false, ""));
+        for (int i = 0; i < 25; i++) TeamService.keepChat(a, lena, "Lena", "m" + i);
+        assertEquals(TeamService.CHAT_LIMIT, a.feed.stream().filter(f -> f.source().equals(TeamService.SOURCE_CHAT)).count());
+        assertTrue(a.feed.peekFirst().text().contains("m24"), "остаются последние");
+        assertEquals(1, a.feed.stream().filter(f -> f.source().equals("teams")).count());
+        assertTrue(a.trimFeed(TeamService.SOURCE_CHAT, TeamService.CHAT_LIMIT, now + DAY), "срок вышел");
+        assertEquals(0, TeamService.missedChat(a, 0));
+    }
+
+    /** Администратор меняет лидера: прежний остаётся офицером, лидер в команде один. */
+    @Test
+    void adminMakesLeader() {
+        Team.Member next = member(a, ivan, Role.MEMBER, 1);
+        assertTrue(TeamService.adminLeader(a, next));
+        assertEquals(Role.LEADER, next.role);
+        assertEquals(Role.OFFICER, a.members.get(lena).role);
+        assertEquals(1, a.members.values().stream().filter(m -> m.role == Role.LEADER).count());
+        assertFalse(TeamService.adminLeader(a, next), "второй раз менять нечего");
+        assertEquals(1, a.feed.size());
+    }
+
+    /** Что открыто союзу, приходит от мода земли; нет данных, нет и значков. */
+    @Test
+    void allyOpensAreBitsOfLandRights() {
+        assertEquals(-1, TeamService.openBits(null));
+        assertEquals(-1, TeamService.openBits(new CompoundTag()));
+        CompoundTag x = new CompoundTag();
+        x.putBoolean("build", false);
+        x.putBoolean("open", true);
+        x.putBoolean("use", true);
+        assertEquals(0b0110, TeamService.openBits(x));
+        x.putBoolean("open", false);
+        x.putBoolean("use", false);
+        assertEquals(0, TeamService.openBits(x), "закрыто всё, но ответ есть");
+    }
 }

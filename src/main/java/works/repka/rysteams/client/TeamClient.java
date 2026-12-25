@@ -19,10 +19,13 @@ import works.repka.rysteams.network.ModNetwork;
 
 /** Что клиент знает о командах. Заполняется только сообщениями сервера. */
 public final class TeamClient {
-    /** @param pending игрок уже отправил заявку в эту команду */
-    public record Info(UUID id, String name, int color, String icon, int count, String join, String by, long until, boolean pending) {
+    /**
+     * @param pending игрок уже отправил заявку в эту команду
+     * @param opens что земля команды открывает союзу, биты {@code ClaimsApi.Action} по порядку; -1, если сервер не сказал
+     */
+    public record Info(UUID id, String name, int color, String icon, int count, String join, String by, long until, boolean pending, int opens) {
         public Info(UUID id, String name, int color, String icon, int count, String join, String by, long until) {
-            this(id, name, color, icon, count, join, by, until, false);
+            this(id, name, color, icon, count, join, by, until, false, -1);
         }
     }
 
@@ -117,6 +120,7 @@ public final class TeamClient {
                 TeamMap.worldPing(p);
             }
             case "toast" -> toast(text(t.getString("text")), t.getBoolean("bad"));
+            case "missed_chat" -> TeamNotices.missedChat(t.getInt("n"));
             case "admin" -> {
                 Minecraft mc = Minecraft.getInstance();
                 if (mc.screen instanceof AdminScreen open) open.accept(t);
@@ -129,7 +133,8 @@ public final class TeamClient {
     private static Info info(CompoundTag x) {
         long left = x.getLong("left");
         return new Info(x.getUUID("id"), x.getString("name"), x.getInt("color"), x.getString("icon"), x.getInt("count"),
-            x.getString("join"), x.getString("by"), left == 0 ? 0 : System.currentTimeMillis() + left);
+            x.getString("join"), x.getString("by"), left == 0 ? 0 : System.currentTimeMillis() + left,
+            false, x.contains("opens") ? x.getInt("opens") : -1);
     }
 
     private static List<Info> infos(CompoundTag t, String key) {
@@ -231,9 +236,15 @@ public final class TeamClient {
         List<Info> all = new ArrayList<>();
         for (Info i : lobbyTeams) {
             if (team != null && i.id().equals(team.id)) continue;
-            all.add(pending.contains(i.id().toString()) ? new Info(i.id(), i.name(), i.color(), i.icon(), i.count(), i.join(), i.by(), i.until(), true) : i);
+            all.add(pending.contains(i.id().toString()) ? new Info(i.id(), i.name(), i.color(), i.icon(), i.count(), i.join(), i.by(), i.until(), true, i.opens()) : i);
         }
         teams = all;
+    }
+
+    /** Что наша земля открывает союзу: своя команда в лобби идёт вместе с остальными. */
+    public static int ourOpens() {
+        if (team != null) for (Info i : lobbyTeams) if (i.id().equals(team.id)) return i.opens();
+        return -1;
     }
 
     private static @Nullable UUID self() {

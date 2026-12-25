@@ -54,6 +54,8 @@ final class FakeServer {
         MinecraftServer server = blank(DedicatedServer.class);
         set(MinecraftServer.class, server, "levels", Map.of(Level.OVERWORLD, level));
         set(MinecraftServer.class, server, "playerList", players);
+        // тексты ленты пишутся в json через реестры сервера
+        set(MinecraftServer.class, server, "registries", net.minecraft.server.RegistryLayer.createRegistryAccess());
         Field f = TeamService.class.getDeclaredField("server");
         f.setAccessible(true);
         f.set(null, server);

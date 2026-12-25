@@ -2,6 +2,17 @@
 
 Версия, изменения. Тексты для игроков здесь черновые, пока автор их не одобрит.
 
+## 0.2.25 (25.12.2026)
+
+* Союз показывает, что открывает: у каждой команды в «Союзниках» и «Других командах» три значка (сундуки, двери, стройка), зелёные открыты, закрытые перечёркнуты. Над списком такие же для вашей земли. Берутся из прав земли, нужен RYSClaims 0.2.18.
+* «Скрывать мои координаты» действует и на карту RYSMap 0.2.30.
+* Пишешь в канал команды, а в сети никого: сообщение ложится в ленту, и товарищ при входе видит число таких сообщений. Хранятся последние 20 за неделю.
+* Администратор меняет лидера команды: кнопка «Лидер» в «Командах сервера». Прежний лидер становится офицером, запись остаётся в ленте команды и в логе сервера.
+* У «С нуля» в приглашении есть подсказка, а уведомления, пришедшие за открытым окном, больше не вытесняют друг друга.
+* Сменился UUID у игрока (`/rys player move`): место в команде, роль, заявки, метка гибели и личные настройки переходят на новый. Команда, союзы и земля остаются на месте. Если при замене уходит его прежняя команда из одного, её метки, записи и дела достаются команде, с которой он переезжает.
+* Нужен RYSCore 1.34.1.
+* EN: An alliance shows what it opens: every team under "Allies" and "Other teams" has three icons (chests, doors, building), green means open, crossed out means closed. The same icons above the list show your own land. They come from the land rights and need RYSClaims 0.2.18. "Hide my coordinates" now covers the RYSMap 0.2.30 map. If you write to the team channel while nobody else is online, the message goes to the feed, and teammates see how many are waiting when they join; the last 20 from the past week are kept. Admins can change a team's leader with the "Leader" button in the server teams window: the old leader becomes an officer, and the change stays in the team feed and the server log. "Keep separate" in an invite has a tooltip, and notices that arrive behind an open window no longer push each other out. When a player's UUID changes (`/rys player move`), their place in the team, role, requests, death mark and personal settings move to the new one; the team, its alliances and land stay as they are. If a one-player team of theirs is replaced, its marks, notes and tasks go to the team they move with. Requires RYSCore 1.34.1.
+
 ## 0.2.24 (25.12.2026)
 
 * Вернуть можно любую свою распущенную команду, а не только последнюю: в окне без команды у каждой своя карточка с числом участников и кнопкой «Вернуть», в подсказке срок. Раньше новая команда на одного после выхода из неё закрывала дорогу к прежней.

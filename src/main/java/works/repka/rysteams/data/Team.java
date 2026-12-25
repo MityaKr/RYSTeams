@@ -262,6 +262,12 @@ public final class Team {
         while (feed.size() > FEED_LIMIT) feed.removeLast();
     }
 
+    /** Оставляет в ленте не больше {@code max} записей источника, и только новее {@code since}. */
+    public boolean trimFeed(String source, int max, long since) {
+        int[] seen = {0};
+        return feed.removeIf(f -> f.source().equals(source) && (++seen[0] > max || f.time() < since));
+    }
+
     /** @param forClient клиенту лента отдаётся укороченной, а данные модов не нужны */
     public CompoundTag save(boolean forClient) {
         CompoundTag t = new CompoundTag();

@@ -64,6 +64,7 @@ public final class RYSTeams {
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent e) -> registerCommands(e.getDispatcher()));
         TeamsApi.provide(new Api());
         Migrations.register(new TeamsMigration());
+        works.repka.ryscore.player.PlayerMoves.register(new works.repka.rysteams.server.TeamMove());
         LOG.info("RYSTeams loaded");
     }
 
@@ -86,6 +87,8 @@ public final class RYSTeams {
         @Override
         public boolean can(UUID player, String permission) {
             if (!TeamService.running()) return true;
+            // «Скрывать мои координаты» действует и без команды, поэтому раньше вопроса о команде
+            if (TeamService.SHOW_POSITION.equals(permission)) return !TeamService.store().hideCoords.contains(player);
             Team t = TeamService.store().teamOf(player);
             if (t == null) return true;
             Permission p = Permission.parse(permission);
@@ -167,8 +170,10 @@ public final class RYSTeams {
             if (!TeamService.running()) return;
             Team t = TeamService.store().teams.get(team);
             if (t == null) return;
-            t.modData.put(key.toString(), value);
+            net.minecraft.nbt.Tag old = t.modData.put(key.toString(), value);
             TeamService.store().setDirty();
+            // мод земли сообщил, что открыто союзу: значки в окнах команд меняются сразу
+            if (TeamService.ALLY_OPENS.equals(key) && !value.equals(old)) TeamService.landRightsChanged();
         }
 
         @Override

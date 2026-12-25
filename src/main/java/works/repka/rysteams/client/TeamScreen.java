@@ -894,6 +894,15 @@ public final class TeamScreen extends KeyedScreen {
         int w = (pw - 28) / 2, left = px + 10, right = left + w + 8, top = y + 9;
         boolean manage = TeamClient.can(Permission.MANAGE);
         heading(g, t, tr("rysteams.section.allies"), "", left, w, top);
+        // наша сторона союза сказана один раз, над списком; что откроют они, стоит у каждой команды
+        int ours = TeamClient.ourOpens();
+        if (ours >= 0) {
+            String label = tr("rysteams.ally.ours");
+            float lw = Draw.labelWidth(label, 11, Weight.REGULAR);
+            int ox = left + w - OPENS_W;
+            Draw.label(g, label, ox - 4 - lw, top + 3, 11, Weight.REGULAR, t.c("text.muted"));
+            opens(g, t, ours, ox, top - 3, tr("rysteams.ally.ours.tip"));
+        }
         int ly = top + 12;
         for (TeamClient.Info offer : TeamClient.allyOffers) {
             teamRow(g, t, offer, left, ly, w, tr("rysteams.ally.offered"));
@@ -936,6 +945,49 @@ public final class TeamScreen extends KeyedScreen {
         teamTile(g, info.color(), info.icon(), x + 5, y + 4, 18, 4.5f);
         Draw.label(g, Draw.ellipsize(info.name(), w - 90, 13, Weight.SEMIBOLD), x + 28, y + 9, 13, Weight.SEMIBOLD, t.c("text.primary"));
         Draw.label(g, sub, x + 28, y + 18, 11, Weight.REGULAR, t.c("text.muted"));
+        if (info.opens() >= 0) opens(g, t, info.opens(), x + 28 + (int) Math.ceil(Draw.labelWidth(sub, 11, Weight.REGULAR)) + 6, y + 12, tr("rysteams.ally.theirs.tip"));
+    }
+
+    /** Что открывает союз, слева направо: сундуки, двери, стройка. Бит у каждого по порядку {@code ClaimsApi.Action}. */
+    private static final works.repka.ryscore.claims.ClaimsApi.Action[] OPENS = {works.repka.ryscore.claims.ClaimsApi.Action.OPEN,
+        works.repka.ryscore.claims.ClaimsApi.Action.USE, works.repka.ryscore.claims.ClaimsApi.Action.BUILD};
+    private static final String[] OPENS_ITEM = {"", "minecraft:oak_door", "minecraft:iron_pickaxe"};
+    private static final net.minecraft.resources.ResourceLocation CHEST = net.minecraft.resources.ResourceLocation.withDefaultNamespace("textures/entity/chest/normal.png");
+    private static final int OPENS_CELL = 12, OPENS_W = OPENS.length * (OPENS_CELL + 2) - 2;
+
+    /** Три значка: открытое на зелёном, закрытое тусклое и перечёркнутое. У каждого своя подсказка словами. */
+    private void opens(GuiGraphics g, Theme t, int bits, int x, int y, String tip) {
+        for (int i = 0; i < OPENS.length; i++) {
+            boolean on = (bits & 1 << OPENS[i].ordinal()) != 0;
+            int cx = x + i * (OPENS_CELL + 2);
+            Draw.roundBox(g, cx, y, OPENS_CELL, OPENS_CELL, 2.5f, on ? Draw.alpha(t.c("state.ok"), 0.22f) : t.c("slot.bg"), on ? t.c("state.ok") : t.c("slot.border"));
+            g.pose().pushPose();
+            g.pose().translate(cx + 1, y + 1, 0);
+            g.pose().scale(0.625f, 0.625f, 1f);
+            if (OPENS[i] == works.repka.ryscore.claims.ClaimsApi.Action.OPEN) chest(g);
+            else g.renderItem(TeamClient.icon(OPENS_ITEM[i]), 0, 0);
+            g.pose().popPose();
+            if (!on) {
+                g.pose().pushPose();
+                g.pose().translate(0, 0, 200);
+                Draw.round(g, cx + 0.5f, y + 0.5f, OPENS_CELL - 1, OPENS_CELL - 1, 2f, Draw.alpha(t.c("slot.bg"), 0.55f));
+                Draw.line(g, cx + 2, y + OPENS_CELL - 2, cx + OPENS_CELL - 2, y + 2, 1.2f, t.c("state.bad"));
+                g.pose().popPose();
+            }
+            if (hover(cx - 1, y, OPENS_CELL + 2, OPENS_CELL)) {
+                tooltip = List.of(tr(on ? "rysteams.ally.yes" : "rysteams.ally.no", tr("rysteams.ally." + OPENS[i].name().toLowerCase(java.util.Locale.ROOT))), tip);
+            }
+        }
+    }
+
+    /**
+     * Сундук спереди, 14 на 15, из текстуры самого сундука. Предмет не годится: 24–26 декабря игра рисует его красным
+     * подарком (`ChestRenderer.xmasTextures`), и в мелкой клетке это красное пятно. В текстуре грани лежат вверх ногами.
+     */
+    private static void chest(GuiGraphics g) {
+        g.blit(CHEST, 1, 5, 14, 10, 42f, 43f, 14, -10, 64, 64);
+        g.blit(CHEST, 1, 0, 14, 5, 42f, 19f, 14, -5, 64, 64);
+        g.blit(CHEST, 7, 3, 2, 4, 1f, 5f, 2, -4, 64, 64);
     }
 
     // --- настройки ---

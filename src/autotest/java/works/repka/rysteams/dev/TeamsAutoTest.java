@@ -41,6 +41,14 @@ public final class TeamsAutoTest {
     private static final boolean ON = System.getProperty("rysteams.autotest") != null;
     private static final List<Step> STEPS = new ArrayList<>();
     private static final UUID LENA = UUID.nameUUIDFromBytes("Lena".getBytes()), VASYA = UUID.nameUUIDFromBytes("Vasya".getBytes()), GOST = UUID.nameUUIDFromBytes("Gost".getBytes());
+    private static CompoundTag opens(boolean open, boolean use, boolean build) {
+        CompoundTag x = new CompoundTag();
+        x.putBoolean("open", open);
+        x.putBoolean("use", use);
+        x.putBoolean("build", build);
+        return x;
+    }
+
     private static final UUID OTHER_TEAM = UUID.nameUUIDFromBytes("Boloto".getBytes());
     private static boolean built;
     private static int index, wait, total, shots = 1, failures;
@@ -312,6 +320,25 @@ public final class TeamsAutoTest {
         shot("marks");
         step("allies", () -> openTab(3), 8);
         shot("allies");
+        // земли в этом мире нет: за неё отвечает подставка, сама цепочка «данные команды → сводка → значки» настоящая
+        works.repka.ryscore.claims.ClaimsApi[] was = new works.repka.ryscore.claims.ClaimsApi[1];
+        step("allies opens", () -> {
+            was[0] = works.repka.ryscore.claims.ClaimsApi.get();
+            works.repka.ryscore.claims.ClaimsApi.provide((works.repka.ryscore.claims.ClaimsApi) java.lang.reflect.Proxy.newProxyInstance(
+                TeamsAutoTest.class.getClassLoader(), new Class<?>[] {works.repka.ryscore.claims.ClaimsApi.class},
+                (proxy, m, args) -> m.getName().equals("present") ? Boolean.TRUE : m.invoke(was[0], args)));
+            UUID mine = TeamClient.team.id;
+            server(() -> {
+                TeamsApi.get().putData(mine, TeamService.ALLY_OPENS, opens(true, true, false));
+                TeamsApi.get().putData(OTHER_TEAM, TeamService.ALLY_OPENS, opens(true, true, true));
+            });
+        }, 10);
+        step("allies opens check", () -> {
+            check("союз: видно, что открыто у нас", TeamClient.ourOpens() == 0b0110);
+            check("союз: видно, что откроют они", TeamClient.teams.stream().anyMatch(i -> i.id().equals(OTHER_TEAM) && i.opens() == 0b0111));
+        }, 2);
+        shot("allies_opens");
+        step("allies opens off", () -> works.repka.ryscore.claims.ClaimsApi.provide(was[0]), 2);
         step("settings", () -> openTab(4), 8);
         shot("settings");
         step("perm toggle", () -> {
@@ -407,8 +434,10 @@ public final class TeamsAutoTest {
             TeamClient.toast(net.minecraft.network.chat.Component.literal("Lena_R вошла в команду"), false);
             TeamClient.toast(net.minecraft.network.chat.Component.literal("Команда уже полная"), true);
         }, 20);
-        step("one line: the new one replaced the old", () -> check("строка RYSTeams одна, новая заменила прежнюю",
-            works.repka.ryscore.ui.Notices.activeForTest().stream().filter(line -> line.startsWith("teams/row")).count() == 1), 2);
+        // разные события стоят рядом (в очереди за открытым окном раньше оставалось только последнее), повтор строки не добавляет
+        step("the same line again", () -> TeamClient.toast(net.minecraft.network.chat.Component.literal("Команда уже полная"), true), 4);
+        step("two events, two lines", () -> check("разные события разными строками, повтор одной",
+            works.repka.ryscore.ui.Notices.activeForTest().stream().filter(line -> line.startsWith("teams/row")).count() == 2), 2);
         shot("notice_row_bad", true);
         death();
         step("leave", () -> act("disband", new CompoundTag()), 12);
@@ -425,6 +454,18 @@ public final class TeamsAutoTest {
         step("admin open", () -> mc().player.connection.sendCommand("rysteams admin"), 10);
         step("admin check", () -> check("команда /rysteams admin открыла экран", mc().screen instanceof works.repka.rysteams.client.AdminScreen), 2);
         shot("admin");
+        step("admin leader", () -> {
+            try {
+                var f = works.repka.rysteams.client.AdminScreen.class.getDeclaredField("leaderFor");
+                f.setAccessible(true);
+                f.set(mc().screen, TeamClient.team.id);
+            } catch (ReflectiveOperationException e) {
+                throw new RuntimeException(e);
+            }
+        }, 6);
+        shot("admin_leader");
+        step("admin leader closed by Esc", () -> mc().screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0), 4);
+        step("admin leader check", () -> check("Esc закрыл выбор лидера, а не окно", mc().screen instanceof works.repka.rysteams.client.AdminScreen), 2);
         step("admin disband", () -> {
             CompoundTag a = new CompoundTag();
             a.putUUID("team", OTHER_TEAM);
