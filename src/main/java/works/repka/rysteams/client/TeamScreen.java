@@ -385,6 +385,14 @@ public final class TeamScreen extends KeyedScreen {
         }
     }
 
+    /** Уведомлениям низ окна (ядро 1.33): в шапке они закрывали вкладки. На вкладке команды только средняя колонка. */
+    @Override
+    protected int @org.jetbrains.annotations.Nullable [] noticeArea() {
+        if (pw <= 0 || ph <= 0) return null;
+        boolean columns = TeamClient.team != null && tab == Tab.TEAM, narrow = pw < 520;
+        return NoticeRoom.of(px, py, pw, ph, columns ? narrow ? 118 : LEFT : 0, columns ? narrow ? 100 : RIGHT : 0);
+    }
+
     private static String[] help() {
         String open = ClientEntry.keyName(ClientEntry.OPEN), ping = ClientEntry.keyName(ClientEntry.PING);
         return new String[] {
@@ -644,7 +652,9 @@ public final class TeamScreen extends KeyedScreen {
         // источник подписан, только когда он не ясен сам: лента показывает все, и это не сама команда
         boolean chip = filter.isEmpty() && !src.equals("teams");
         int chipW = chip ? (int) Math.ceil(Draw.labelWidth(tr("rysteams.source." + src), 10.5f, Weight.SEMIBOLD) + 7) + 5 : 0;
-        int textX = x + 6 + 19 + 5 + chipW + 10 + 5;
+        // у события без значка нет и пустой ячейки под него
+        ItemStack icon = f.icon().isEmpty() ? ItemStack.EMPTY : TeamClient.icon(f.icon());
+        int textX = x + 6 + 19 + 5 + chipW + (icon.isEmpty() ? 0 : 10 + 5);
         int textW = x + w - 6 - actionW - textX;
         List<String> lines = wrapped(TeamClient.text(f.text()).getString(), textW, 12.5f, Weight.REGULAR, 2);
         int h = lines.size() > 1 ? 25 : 23;
@@ -658,9 +668,8 @@ public final class TeamScreen extends KeyedScreen {
         Draw.label(g, stamp, x + 6, cy, 11, Weight.REGULAR, t.c("text.dim"));
         if (chip) sourceChip(g, t, src, x + 6 + 19 + 5, cy);
         int iconX = x + 6 + 19 + 5 + chipW;
-        ItemStack icon = f.icon().isEmpty() ? ItemStack.EMPTY : TeamClient.icon(f.icon());
-        Draw.round(g, iconX, cy - 5, 10, 10, 2f, Draw.alpha(t.c("slot.bg"), 0.8f));
         if (!icon.isEmpty()) {
+            Draw.round(g, iconX, cy - 5, 10, 10, 2f, Draw.alpha(t.c("slot.bg"), 0.8f));
             g.pose().pushPose();
             g.pose().translate(iconX + 1, cy - 4, 0);
             g.pose().scale(0.5f, 0.5f, 1f);
@@ -943,9 +952,14 @@ public final class TeamScreen extends KeyedScreen {
     private void teamRow(GuiGraphics g, Theme t, TeamClient.Info info, int x, int y, int w, String sub) {
         Draw.roundBox(g, x, y, w, 26, 6f, t.c("card.bg"), t.c("panel.border"));
         teamTile(g, info.color(), info.icon(), x + 5, y + 4, 18, 4.5f);
-        Draw.label(g, Draw.ellipsize(info.name(), w - 90, 13, Weight.SEMIBOLD), x + 28, y + 9, 13, Weight.SEMIBOLD, t.c("text.primary"));
+        boolean shows = info.opens() >= 0;
+        String name = Draw.ellipsize(info.name(), shows ? w - 28 - 6 - OPENS_W - 62 : w - 90, 13, Weight.SEMIBOLD);
+        Draw.label(g, name, x + 28, y + 9, 13, Weight.SEMIBOLD, t.c("text.primary"));
         Draw.label(g, sub, x + 28, y + 18, 11, Weight.REGULAR, t.c("text.muted"));
-        if (info.opens() >= 0) opens(g, t, info.opens(), x + 28 + (int) Math.ceil(Draw.labelWidth(sub, 11, Weight.REGULAR)) + 6, y + 12, tr("rysteams.ally.theirs.tip"));
+        if (!shows) return;
+        // значки правее обеих строк, чтобы не задевать длинное имя
+        float textW = Math.max(Draw.labelWidth(name, 13, Weight.SEMIBOLD), Draw.labelWidth(sub, 11, Weight.REGULAR));
+        opens(g, t, info.opens(), x + 28 + (int) Math.ceil(textW) + 6, y + 7, tr("rysteams.ally.theirs.tip"));
     }
 
     /** Что открывает союз, слева направо: сундуки, двери, стройка. Бит у каждого по порядку {@code ClaimsApi.Action}. */
